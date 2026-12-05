@@ -21,8 +21,14 @@ constexpr bool isJustifiableGap(const bool continues, const bool isStretchableSp
 
 // Soft hyphens become visible only when their conditional break is taken. U+2011 exists to forbid
 // a break. Every other character classified by isExplicitHyphen is a visible break opportunity.
+// Tibetan writes no spaces between words: a line may end after the tsheg (U+0F0B) that closes each
+// syllable, or after a shad (U+0F0D, U+0F0E). Like a visible dash, the mark stays on the line it ends
+// and no hyphen is added. U+0F0C (non-breaking tsheg) exists to forbid that break.
+constexpr bool isTibetanBreakAfter(const uint32_t cp) { return cp == 0x0F0B || cp == 0x0F0D || cp == 0x0F0E; }
+
 inline bool allowsBreakAfterExplicitHyphen(const uint32_t cp) {
   constexpr uint32_t NON_BREAKING_HYPHEN_CP = 0x2011;
+  if (isTibetanBreakAfter(cp)) return true;
   return isExplicitHyphen(cp) && !isSoftHyphen(cp) && cp != NON_BREAKING_HYPHEN_CP;
 }
 

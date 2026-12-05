@@ -227,6 +227,12 @@ constexpr bool isDependentSign(const uint32_t cp) {
 // Each half of a split syllable would shape on its own. Joiners in other
 // text, such as Persian ZWNJ or emoji ZWJ sequences, never block a break.
 constexpr bool syllableBreakAllowed(const uint32_t prev, const uint32_t cur) {
+  // Tibetan: a syllable ends only at a tsheg or shad, which already offer the break (see
+  // TokenBoundary::isTibetanBreakAfter). Anywhere else between two Tibetan code points would split a
+  // stack or detach a vowel sign, so a fallback break is never placed there.
+  if (prev >= 0x0F00 && prev <= 0x0FFF && cur >= 0x0F00 && cur <= 0x0FFF) {
+    return prev == 0x0F0B || prev == 0x0F0D || prev == 0x0F0E;
+  }
   if (isDependentSign(cur) || isVirama(prev) || prev == MALAYALAM_DOT_REPH) return false;
   if ((cur == ZWNJ || cur == ZWJ) && scriptOf(prev) != nullptr) return false;
   return !(prev == ZWJ && scriptOf(cur) != nullptr);
