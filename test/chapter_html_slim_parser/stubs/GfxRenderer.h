@@ -129,6 +129,10 @@ class GfxRenderer {
     uint32_t previous = 0;
     while (const uint32_t cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text))) {
       if (utf8IsCombiningMark(cp)) continue;
+      if (cp == 0xFFFFE) {  // shaping::JUSTIFY_PX_TOKEN: 1 px, no glyph
+        ++width;
+        continue;
+      }
       const uint32_t measured = (style & EpdFontFamily::SMALL_CAPS) ? utf8SmallCapsUpper(cp) : cp;
       if (sdFont && !preparedAdvances.count({fontId, static_cast<uint8_t>(style) & 3, measured})) ++coldMeasurements;
       width += ((style & EpdFontFamily::BOLD) ? boldGlyphAdvance : 8) + trackingBetween(previous, cp, tracking);
@@ -172,7 +176,14 @@ class GfxRenderer {
     if (includeHyphen) ensureSdCardFontReady(fontId, "-", mask);
   }
 
-  bool resolveForDisplay(int, const char*, EpdFontFamily::Style, std::string&) const { return false; }
+  // When set, every complex-script word has a display form: its own text, as the real renderer
+  // gives for a font that shapes (B2 distributed justification builds forms from these).
+  bool displayForms = false;
+  bool resolveForDisplay(int, const char* text, EpdFontFamily::Style, std::string& out) const {
+    if (!displayForms) return false;
+    out = text;
+    return true;
+  }
   inline static unsigned shapingMemoStarts = 0;
   struct ShapingMemoScope {
     explicit ShapingMemoScope(bool enabled = true) {

@@ -3,8 +3,10 @@
 #include <BidiUtils.h>
 #include <ComplexShaper.h>
 #include <GfxRenderer.h>
+#include <IndicScripts.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <ShapingTokens.h>
 #include <TextScan.h>
 #include <Utf8.h>
 
@@ -1596,6 +1598,120 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
                                ? computeJustifyExtra(spareSpace, actualGapCount)
                                : 0;
 
+  // B2 distributed justification. A justified Thai line widens between Thai clusters (see
+  // indic::thaiClusterBoundary), as Thai print does, instead of only at its few real spaces or ZWSP
+  // word boundaries. Each spread word is shaped cluster by cluster and its display form carries
+  // shaping::JUSTIFY_PX_UTF8 tokens (1 px each) between clusters, so the page draws and measures
+  // exactly the width laid out here. Every slot on the line takes an equal share of the spare
+  // space: real spaces, ZWSP boundaries between Thai words and the cluster boundaries inside them.
+  // Lines with RTL text, focus emphasis or nothing to spread keep the justification above.
+  std::vector<std::string> spreadForms;  // per word: display form with justify tokens; "" = none
+  std::vector<int> spreadWidths;         // per word: laid-out width including its inner spacing
+  std::vector<int> spreadGapPx;          // per word: justification pixels in the gap before it
+  bool spreading = false;
+  if (effectiveAlignment == CssTextAlign::Justify && !isLastLine && hasComplexWord && !blockStyle.isRtl &&
+      !hasRtlWord) {
+    bool anyFocus = false;
+    for (size_t i = 0; i < lineWordCount && !anyFocus; ++i) anyFocus = wordFocusBoundary[lastBreakAt + i] != 0;
+    const auto thaiBoundaryBefore = [&](const size_t i) {
+      const size_t b = lastBreakAt + i;
+      return continuesVec[b] && noSpaceBeforeVec[b] &&
+             indic::thaiClusterBoundary(lastCodepoint(lineWords[i - 1]), firstCodepoint(lineWords[i]));
+    };
+    // Mirrors the gap accounting and positioning loop above: a gap the line already justifies.
+    const auto justifiedGapBefore = [&](const size_t i) {
+      const size_t b = lastBreakAt + i;
+      if (!continuesVec[b]) return true;
+      return i >= 2 && lineWords[i - 1] == " " && continuesVec[b - 1];
+    };
+    if (!anyFocus) {
+      spreadForms.resize(lineWordCount);
+      spreadWidths.resize(lineWordCount);
+      spreadGapPx.assign(lineWordCount, 0);
+      size_t units = 0;
+      size_t innerUnits = 0;  // cluster boundaries inside words that got cluster-by-cluster forms
+      int widthSum = 0;
+      std::string segment;
+      std::string segmentForm;
+      for (size_t i = 0; i < lineWordCount; ++i) {
+        spreadWidths[i] = wordWidths[lastBreakAt + i];
+        if (i > 0 && (thaiBoundaryBefore(i) || justifiedGapBefore(i))) ++units;
+        // Split the word at its Thai cluster boundaries and shape each cluster alone.
+        const std::string& word = lineWords[i];
+        const auto* p = reinterpret_cast<const unsigned char*>(word.c_str());
+        const auto* segStart = p;
+        uint32_t prev = 0;
+        size_t inner = 0;
+        std::string& form = spreadForms[i];
+        const int font = wordFontId(lastBreakAt + i, fontId);
+        const EpdFontFamily::Style style = getWordStyleAt(lastBreakAt + i);
+        int width = 0;
+        bool ok = true;
+        const auto addSegment = [&](const unsigned char* from, const unsigned char* to) {
+          segment.assign(reinterpret_cast<const char*>(from), to - from);
+          if (!renderer.resolveForDisplay(font, segment.c_str(), style, segmentForm)) return false;
+          width += renderer.getTextAdvanceX(font, GfxRenderer::LaidOutText{segment.c_str(), segmentForm.c_str()},
+                                            style, blockStyle.characterSpacing);
+          if (!form.empty()) form += shaping::JUSTIFY_PX_UTF8;
+          form += segmentForm;
+          return true;
+        };
+        while (*p && ok) {
+          const auto* at = p;
+          const uint32_t cp = utf8NextCodepoint(&p);
+          if (prev != 0 && indic::thaiClusterBoundary(prev, cp)) {
+            ok = addSegment(segStart, at);
+            segStart = at;
+            ++inner;
+          }
+          prev = cp;
+        }
+        if (ok && inner > 0) ok = addSegment(segStart, p);
+        if (!ok || inner == 0) {
+          form.clear();
+        } else {
+          spreadWidths[i] = width;
+          units += inner;
+          innerUnits += inner;
+        }
+        widthSum += spreadWidths[i];
+      }
+      const int spare = effectivePageWidth - extraStartOffset - extraEndOffset - widthSum - totalNaturalGaps;
+      // Without a cluster to open (the font does not shape Thai), spreading would only widen the
+      // ZWSP word boundaries: the holes this replaces.
+      spreading = innerUnits > 0 && spare >= 0;
+      if (spreading) {
+        // Unit k takes floor((k+1)·spare/units) − floor(k·spare/units): the remainder spreads evenly.
+        size_t k = 0;
+        const auto nextUnitPx = [&]() {
+          const int px = static_cast<int>(((k + 1) * static_cast<size_t>(spare)) / units -
+                                          (k * static_cast<size_t>(spare)) / units);
+          ++k;
+          return px;
+        };
+        std::string expanded;
+        const size_t tokenLen = sizeof(shaping::JUSTIFY_PX_UTF8) - 1;
+        for (size_t i = 0; i < lineWordCount; ++i) {
+          if (i > 0 && (thaiBoundaryBefore(i) || justifiedGapBefore(i))) spreadGapPx[i] = nextUnitPx();
+          std::string& form = spreadForms[i];
+          if (form.empty()) continue;
+          expanded.clear();
+          size_t from = 0;
+          for (size_t at = form.find(shaping::JUSTIFY_PX_UTF8); at != std::string::npos;
+               at = form.find(shaping::JUSTIFY_PX_UTF8, from)) {
+            expanded.append(form, from, at - from);
+            const int px = nextUnitPx();
+            for (int n = 0; n < px; ++n) expanded += shaping::JUSTIFY_PX_UTF8;
+            spreadWidths[i] += px;
+            from = at + tokenLen;
+          }
+          expanded.append(form, from, std::string::npos);
+          form.swap(expanded);
+        }
+      }
+    }
+  }
+
   // BiDi processing: reorder words with UAX#9 in full-line context.
   visualOrderScratch.clear();
   visualOrderScratch.reserve(lineWordCount);
@@ -1607,7 +1723,26 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
   std::vector<int16_t> lineXPos;
   lineXPos.reserve(lineWordCount);
 
-  if (willReorder) {
+  if (spreading) {
+    // LTR only (see above). The natural gaps of the loop below, plus each gap's share.
+    int xpos = firstLineIndent + extraStartOffset;
+    for (size_t wordIdx = 0; wordIdx < lineWordCount; wordIdx++) {
+      lineXPos.push_back(static_cast<int16_t>(xpos));
+      xpos += spreadWidths[wordIdx];
+      if (wordIdx + 1 == lineWordCount) break;
+      if (continuesVec[lastBreakAt + wordIdx + 1]) {
+        xpos += renderer.getKerning(fontId, lastCodepoint(lineWords[wordIdx]), firstCodepoint(lineWords[wordIdx + 1]),
+                                    lineWordStyles[wordIdx], blockStyle.characterSpacing);
+      } else if (noSpaceBeforeVec[lastBreakAt + wordIdx + 1]) {
+        xpos += blockStyle.characterSpacing;
+      } else {
+        xpos += scaleSpace(renderer.getSpaceAdvance(fontId, lastCodepoint(lineWords[wordIdx]),
+                                                    firstCodepoint(lineWords[wordIdx + 1]), lineWordStyles[wordIdx]),
+                           wordSpacingPercent);
+      }
+      xpos += spreadGapPx[wordIdx + 1];
+    }
+  } else if (willReorder) {
     reorderedWordsScratch.clear();
     reorderedStylesScratch.clear();
     reorderedWidthsScratch.clear();
@@ -1842,7 +1977,7 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
 
     size_t spanIndex = 0;
     while (spanIndex < lineLinkIdsSeen.size() && lineLinkIdsSeen[spanIndex] != linkId) spanIndex++;
-    int width = willReorder ? reorderedWidthsScratch[i] : wordWidths[lastBreakAt + i];
+    int width = willReorder ? reorderedWidthsScratch[i] : spreading ? spreadWidths[i] : wordWidths[lastBreakAt + i];
     const int right = lineXPos[i] + width;
     const int topLift =
         (lineWordStyles[i] & EpdFontFamily::SUP) != 0 ? renderer.getFontAscenderSize(fontId) * 2 / 5 : 0;
@@ -1881,8 +2016,12 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
     const size_t logical = lastBreakAt + (willReorder ? visualOrderScratch[i] : i);
     const int wordFont = wordFontId(logical, fontId);
     const EpdFontFamily::Style wordStyle = getWordStyleAt(logical);
-    if (!renderer.resolveForDisplay(wordFont, lineWords[i].c_str(), wordStyle, form)) continue;
-    const int measured = willReorder ? reorderedWidthsScratch[i] : wordWidths[lastBreakAt + i];
+    if (spreading && !spreadForms[i].empty()) {
+      form.swap(spreadForms[i]);
+    } else if (!renderer.resolveForDisplay(wordFont, lineWords[i].c_str(), wordStyle, form)) {
+      continue;
+    }
+    const int measured = willReorder ? reorderedWidthsScratch[i] : spreading ? spreadWidths[i] : wordWidths[lastBreakAt + i];
     const int formWidth = renderer.getTextAdvanceX(
         wordFont, GfxRenderer::LaidOutText{lineWords[i].c_str(), form.c_str()}, wordStyle, blockStyle.characterSpacing);
     if (formWidth != measured) {

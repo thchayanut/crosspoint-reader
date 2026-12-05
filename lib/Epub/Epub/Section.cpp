@@ -89,7 +89,9 @@ namespace {
 //      data), and TextBlocks store each complex-script word's drawn form so page turns
 //      never shape.
 // v77: Book-embedded @font-face fonts (publisherFonts joins the header).
-constexpr uint8_t SECTION_FILE_VERSION = 77;
+// v78 (Jalu B1/B2): Tibetan breaks after tsheg/shad; Thai is shaped, breaks at ZWSP, and a
+//      justified Thai line spreads between clusters (display forms carry justify tokens).
+constexpr uint8_t SECTION_FILE_VERSION = 78;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects

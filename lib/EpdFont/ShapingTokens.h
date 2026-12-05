@@ -14,6 +14,9 @@
 //   * Offset    U+100000 + (dx, dy)  the glyph that follows is drawn this many
 //               whole pixels right/down of the pen (int8 each); the pen itself
 //               does not move.
+//   * Justify   U+FFFFE              the pen moves 1 px right before the glyph
+//               that follows. Layout puts these between Thai clusters of a
+//               justified line (ParsedText, B2 distributed justification).
 //
 // All three lie in the supplementary private-use planes (U+F0000-U+10FFFF).
 // The renderer replaces those codepoints in text with U+FFFD before shaping
@@ -52,8 +55,13 @@ constexpr uint32_t offsetToken(const int dx, const int dy) {
          static_cast<uint8_t>(clamp8(dy));
 }
 
-// Advance and offset tokens modify the next glyph; they have no glyph of their own.
-constexpr bool isPositionToken(const uint32_t cp) { return isAdvanceToken(cp) || isOffsetToken(cp); }
+constexpr uint32_t JUSTIFY_PX_TOKEN = 0xFFFFE;  // the code point after the advance tokens
+constexpr bool isJustifyToken(const uint32_t cp) { return cp == JUSTIFY_PX_TOKEN; }
+inline constexpr char JUSTIFY_PX_UTF8[] = "\xF3\xBF\xBF\xBE";  // U+FFFFE
+// Advance, offset and justify tokens modify the next glyph; they have no glyph of their own.
+constexpr bool isPositionToken(const uint32_t cp) {
+  return isAdvanceToken(cp) || isOffsetToken(cp) || isJustifyToken(cp);
+}
 
 // The planes every token lies in.
 constexpr bool inTokenPlanes(const uint32_t cp) { return cp >= GLYPH_TOKEN_BASE; }
@@ -63,9 +71,14 @@ struct PendingGlyph {
   int32_t advanceFP = -1;  // 12.4 advance chosen by the shaper; -1 = the glyph's own
   int dx = 0;
   int dy = 0;
+  int justifyPx = 0;  // pixels the pen moves before the next glyph
 
   // Absorbs `cp` when it is a position token.
   bool consume(const uint32_t cp) {
+    if (isJustifyToken(cp)) {
+      ++justifyPx;
+      return true;
+    }
     if (isAdvanceToken(cp)) {
       advanceFP = advanceTokenValue(cp);
       return true;
@@ -78,6 +91,12 @@ struct PendingGlyph {
     return false;
   }
   int32_t advanceOr(const int32_t ownAdvanceFP) const { return advanceFP >= 0 ? advanceFP : ownAdvanceFP; }
+  // The justification pixels pending before the next glyph, cleared.
+  int takeJustifyPx() {
+    const int px = justifyPx;
+    justifyPx = 0;
+    return px;
+  }
   void reset() { *this = PendingGlyph{}; }
 };
 

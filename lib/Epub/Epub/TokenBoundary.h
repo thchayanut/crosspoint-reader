@@ -35,8 +35,10 @@ inline bool allowsBreakAfterExplicitHyphen(const uint32_t cp) {
 // B2: U+200B ZERO WIDTH SPACE marks where a line may break in text written without spaces
 // (Thai). ParsedText::addWord splits a word there and drops the ZWSP. When ZWSP_STRETCHES, the
 // boundary is a zero-width gap that justification may widen like a CJK gap; otherwise it is a
-// breakable attachment and a justified line widens only its real spaces.
+// breakable attachment. B2 keeps it attached: on device, widening only the word boundaries left
+// visible holes inside Thai text (Jo, 2026-12-05), so a justified Thai line spreads its space
+// between all Thai clusters instead (ParsedText::extractLine, indic::thaiClusterBoundary).
 inline constexpr char ZWSP_UTF8[] = "\xE2\x80\x8B";
-inline constexpr bool ZWSP_STRETCHES = true;
+inline constexpr bool ZWSP_STRETCHES = false;
 
 }  // namespace TokenBoundary

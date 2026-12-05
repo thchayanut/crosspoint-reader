@@ -12,10 +12,14 @@
 namespace {
 
 // Stub renderer: every code point is 8 px wide, a space 4 px.
+// `forms`: the renderer gives complex-script words a display form, as a font that shapes does.
+// `rightEdges` gets each word's x plus the width of what the page draws for it.
 std::vector<std::vector<std::string>> layout(const std::vector<const char*>& words, const bool hyphenation,
                                              const uint16_t width, std::vector<std::vector<int16_t>>* xpos = nullptr,
-                                             const CssTextAlign align = CssTextAlign::Left) {
+                                             const CssTextAlign align = CssTextAlign::Left, const bool forms = false,
+                                             std::vector<std::vector<int>>* rightEdges = nullptr) {
   GfxRenderer renderer;
+  renderer.displayForms = forms;
   BlockStyle style;
   style.alignment = align;
   ParsedText text(hyphenation, false, style, 0);
@@ -24,9 +28,14 @@ std::vector<std::vector<std::string>> layout(const std::vector<const char*>& wor
   text.layoutAndExtractLines(renderer, 0, width, [&](std::unique_ptr<TextBlock> block, auto) {
     auto& line = lines.emplace_back();
     if (xpos) xpos->emplace_back();
+    if (rightEdges) rightEdges->emplace_back();
     for (uint16_t i = 0; i < block->wordCount(); ++i) {
       line.emplace_back(block->wordText(i));
       if (xpos) xpos->back().push_back(block->wordXpos(i));
+      if (rightEdges) {
+        rightEdges->back().push_back(block->wordXpos(i) +
+                                     renderer.getTextAdvanceX(0, block->laidOutWord(i), EpdFontFamily::REGULAR));
+      }
     }
   });
   return lines;
@@ -60,8 +69,9 @@ TEST(ThaiLineBreaking, RealSpaceStaysASpace) {
   EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 32, 60}));  // 4 px space before ง่าย only
 }
 
-TEST(ThaiLineBreaking, JustifiedLineWidensZwspGap) {
-  // กกกก ขขขข คคคค (32 px each), width 80: the first line holds two words and is justified.
+TEST(ThaiLineBreaking, JustifiedLineWithoutDisplayFormsKeepsZwspAttached) {
+  // กกกก ขขขข คคคค (32 px each), width 80: the first line holds two words and is justified. A font
+  // that cannot shape gives no display forms, so nothing spreads; the ZWSP gap does not stretch.
   std::vector<std::vector<int16_t>> xpos;
   const auto lines =
       layout({"กกกก​ขขขข​คคคค"}, /*hyphenation=*/false, 80, &xpos, CssTextAlign::Justify);
@@ -72,6 +82,54 @@ TEST(ThaiLineBreaking, JustifiedLineWidensZwspGap) {
   } else {
     EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 32}));
   }
+}
+
+TEST(ThaiLineBreaking, JustifiedThaiSpreadsBetweenClusters) {
+  // Line 1 = กกกก ขขขข (64 px) on 80 px: 16 px over 7 slots (3 inside each word, 1 at the ZWSP),
+  // shared 2 2 2 | 3 | 2 2 3. The last line is not justified.
+  std::vector<std::vector<int16_t>> xpos;
+  std::vector<std::vector<int>> right;
+  const auto lines = layout({"กกกก​ขขขข​คคคค"}, /*hyphenation=*/false, 80, &xpos,
+                            CssTextAlign::Justify, /*forms=*/true, &right);
+  const std::vector<std::vector<std::string>> expected{{"กกกก", "ขขขข"}, {"คคคค"}};
+  ASSERT_EQ(lines, expected);
+  EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 41}));
+  EXPECT_EQ(right[0], (std::vector<int>{38, 80}));  // what the page draws ends at the margin
+  EXPECT_EQ(xpos[1], (std::vector<int16_t>{0}));
+  EXPECT_EQ(right[1], (std::vector<int>{32}));
+}
+
+TEST(ThaiLineBreaking, SpreadGivesARealSpaceTheSameShare) {
+  // กกกก ขขขข with a real space (4 px) on 80 px: 12 px over 3 + 1 + 3 slots = 1 2 2 | 1 | 2 2 2.
+  std::vector<std::vector<int16_t>> xpos;
+  std::vector<std::vector<int>> right;
+  const auto lines = layout({"กกกก", "ขขขข", "คคคคคคคคคคคค"}, /*hyphenation=*/false, 80, &xpos,
+                            CssTextAlign::Justify, /*forms=*/true, &right);
+  ASSERT_GE(lines.size(), 2u);
+  ASSERT_EQ(lines[0], (std::vector<std::string>{"กกกก", "ขขขข"}));
+  EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 42}));
+  EXPECT_EQ(right[0], (std::vector<int>{37, 80}));
+}
+
+TEST(ThaiLineBreaking, SpreadKeepsMarksAndFollowingVowelsWithTheirCluster) {
+  // น้ำใจ ดี: clusters น้ำ | ใจ and ดี — no space before ้ ำ or ี, and none between ใ and จ.
+  std::vector<std::vector<int16_t>> xpos;
+  std::vector<std::vector<int>> right;
+  const auto lines = layout({"น้ำใจ", "ดี", "คคคคคคคคคคคค"}, /*hyphenation=*/false, 80, &xpos,
+                            CssTextAlign::Justify, /*forms=*/true, &right);
+  ASSERT_GE(lines.size(), 2u);
+  ASSERT_EQ(lines[0], (std::vector<std::string>{"น้ำใจ", "ดี"}));
+  // น้ำใจ 40 px + 4 px space + ดี 16 px = 60 px: 20 px over 2 slots (น้ำ|ใจ and the space).
+  EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 64}));
+  EXPECT_EQ(right[0], (std::vector<int>{50, 80}));
+}
+
+TEST(ThaiLineBreaking, SpreadLeavesLatinJustificationAlone) {
+  std::vector<std::vector<int16_t>> xpos;
+  const auto lines = layout({"aaaa", "bbbb", "cccccccccccc"}, /*hyphenation=*/false, 80, &xpos,
+                            CssTextAlign::Justify, /*forms=*/true);
+  ASSERT_GE(lines.size(), 2u);
+  EXPECT_EQ(xpos[0], (std::vector<int16_t>{0, 48}));  // 12 px over the one space
 }
 
 TEST(ThaiLineBreaking, LeadingZwspAfterSpaceAddsNothing) {

@@ -256,4 +256,14 @@ constexpr bool syllableBreakAllowed(const uint32_t prev, const uint32_t cur) {
   return !(prev == ZWJ && scriptOf(cur) != nullptr);
 }
 
+// B2 distributed justification: a justified Thai line widens between Thai clusters, as Thai
+// print does. A cluster is what a fallback break keeps whole (see syllableBreakAllowed): a
+// consonant with its marks, a following SARA A / AA / AM / LAKKHANGYAO, and a leading vowel before
+// it. Shaping each cluster on its own gives the glyphs of the whole run (checked against
+// HarfBuzz on the B2 corpus), so layout can shape clusters apart and put space between them.
+constexpr bool thaiClusterBoundary(const uint32_t prev, const uint32_t cur) {
+  return prev >= THAI_FIRST && prev <= THAI_LAST && cur >= THAI_FIRST && cur <= THAI_LAST &&
+         syllableBreakAllowed(prev, cur);
+}
+
 }  // namespace indic

@@ -850,6 +850,7 @@ void GfxRenderer::drawVisualText(const int fontId, const int resolvedFontId, con
       const auto kernFP = kernUnlessShaped(font, prevCp, cp, style, shapedText);  // 4.4 fixed-point kern
       lastBaseX += fp4::toPixel(prevAdvanceFP + kernFP) + trackingUnlessShaped(prevCp, cp, tracking, shapedText);
     }
+    lastBaseX += shaped.takeJustifyPx();
 
     lastBaseLeft = glyph ? glyph->left : 0;
     lastBaseWidth = glyph ? glyph->width : 0;
@@ -2324,6 +2325,7 @@ int GfxRenderer::measureVisualText(const int resolvedFontId, const char* text, c
       if (shapedText && shaped.consume(cp)) continue;
       if (shapedText && shaping::isGlyphToken(cp)) {
         const int32_t advFP = shaped.advanceOr(0);
+        widthPx += shaped.takeJustifyPx();
         shaped.reset();
         if (prevCp != 0) {
           widthPx += fp4::toPixel(prevAdvanceFP) + trackingUnlessShaped(prevCp, cp, tracking, true);
@@ -2349,6 +2351,7 @@ int GfxRenderer::measureVisualText(const int resolvedFontId, const char* text, c
       if (prevCp != 0) {
         widthPx += fp4::toPixel(prevAdvanceFP) + trackingBetween(prevCp, cp, tracking);
       }
+      widthPx += shaped.takeJustifyPx();
       prevAdvanceFP = isSupSub ? (advFP + 1) / 2 : (isSmallCap ? scaleSmallCapAdvance(advFP) : advFP);
       prevCp = cp;
     }
@@ -2396,6 +2399,7 @@ int GfxRenderer::measureVisualText(const int resolvedFontId, const char* text, c
       const auto kernFP = kernUnlessShaped(font, prevCp, cp, style, shapedText);  // 4.4 fixed-point kern
       widthPx += fp4::toPixel(prevAdvanceFP + kernFP) + trackingUnlessShaped(prevCp, cp, tracking, shapedText);
     }
+    widthPx += shaped.takeJustifyPx();
     prevAdvanceFP = shaped.advanceOr(glyph ? glyph->advanceX : 0);
     shaped.reset();
     if ((style & (EpdFontFamily::SUP | EpdFontFamily::SUB)) != 0) {
@@ -2619,6 +2623,7 @@ void GfxRenderer::drawTextRotated90CW(const int fontId, const int x, const int y
       const auto kernFP = kernUnlessShaped(font, prevCp, cp, style, visualText.shaped);  // 4.4 fixed-point kern
       lastBaseY -= fp4::toPixel(prevAdvanceFP + kernFP);  // snap 12.4 fixed-point to nearest pixel
     }
+    lastBaseY -= shaped.takeJustifyPx();
 
     lastBaseLeft = glyph ? glyph->left : 0;
     lastBaseWidth = glyph ? glyph->width : 0;
