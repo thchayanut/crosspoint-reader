@@ -377,6 +377,45 @@ void preprocessVowelConstraints(const Script script, Buffer& buffer) {
   buffer.info.swap(buffer.scratch);
 }
 
+void preprocessThai(Buffer& buffer) {
+  constexpr uint32_t SARA_AM = 0x0E33;
+  constexpr uint32_t NIKHAHIT = 0x0E4D;
+  constexpr uint32_t SARA_AA = 0x0E32;
+  const auto isAboveBaseMark = [](const uint32_t u) {
+    return (u >= 0x0E34 && u <= 0x0E37) || (u >= 0x0E47 && u <= 0x0E4E) || u == 0x0E31 || u == 0x0E3B;
+  };
+  const unsigned count = buffer.len();
+  bool found = false;
+  for (unsigned i = 0; i < count && !found; i++) found = buffer.info[i].codepoint == SARA_AM;
+  if (!found) return;
+  buffer.scratch.clear();
+  for (unsigned i = 0; i < count && buffer.successful; i++) {
+    const GlyphInfo& cur = buffer.info[i];
+    if (cur.codepoint != SARA_AM) {
+      pushScratch(buffer, cur);
+      continue;
+    }
+    GlyphInfo nikhahit = cur;
+    nikhahit.codepoint = NIKHAHIT;
+    setUnicodeProps(nikhahit, buffer);
+    nikhahit.unicodeProps |= uprops::CONTINUATION;
+    GlyphInfo aa = cur;
+    aa.codepoint = SARA_AA;
+    setUnicodeProps(aa, buffer);
+    // Before the tone marks (and other above-base marks) that precede it.
+    size_t start = buffer.scratch.size();
+    while (start > 0 && isAboveBaseMark(buffer.scratch[start - 1].codepoint)) start--;
+    pushScratch(buffer, nikhahit);
+    pushScratch(buffer, aa);
+    if (!buffer.successful) break;
+    const size_t end = buffer.scratch.size();
+    if (start + 2 < end) {
+      std::rotate(buffer.scratch.begin() + start, buffer.scratch.end() - 2, buffer.scratch.end() - 1);
+    }
+  }
+  if (buffer.successful) buffer.info.swap(buffer.scratch);
+}
+
 void normalize(const Face& face, const Plan& plan, Buffer& buffer) { Normalizer(face, plan, buffer).run(); }
 
 }  // namespace ot

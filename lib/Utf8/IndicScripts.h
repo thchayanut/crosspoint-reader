@@ -40,21 +40,26 @@ inline constexpr ScriptInfo SCRIPTS[] = {
     {"Kannada", 0x0C80, isoTag("Knda"), 0x0C95},     // Kannada
     {"Malayalam", 0x0D00, isoTag("Mlym"), 0x0D15},   // Malayalam
     {"Sinhala", 0x0D80, isoTag("Sinh"), 0x0D9A},     // Sinhala
-    // spike S1: Tibetan (shaped by USE, as HarfBuzz does). Thai and Lao
-    // (U+0E00-U+0EFF) sit between and are not shaped yet.
+    // B2: Thai (HarfBuzz's thai shaper: default shaping after SARA AM is split).
+    {"Thai", 0x0E00, isoTag("Thai"), 0x0E01},
+    // spike S1: Tibetan (shaped by USE, as HarfBuzz does). Lao (U+0E80-U+0EFF)
+    // sits between and is not shaped.
     {"Tibetan", 0x0F00, isoTag("Tibt"), 0x0F40, 0x100},
 };
 inline constexpr size_t SCRIPT_COUNT = sizeof(SCRIPTS) / sizeof(SCRIPTS[0]);
 inline constexpr uint32_t FIRST_CODEPOINT = 0x0900;
-inline constexpr uint32_t INDIC_LAST_CODEPOINT = 0x0DFF;  // last of the consecutive Indic blocks
+inline constexpr uint32_t INDIC_LAST_CODEPOINT = 0x0DFF;  // last of the Brahmic blocks (Sinhala)
+inline constexpr uint32_t THAI_FIRST = 0x0E00;
+inline constexpr uint32_t THAI_LAST = 0x0E7F;
 inline constexpr uint32_t TIBETAN_FIRST = 0x0F00;
 inline constexpr uint32_t LAST_CODEPOINT = 0x0FFF;
 
 constexpr bool scriptsAreConsecutiveBlocks() {
-  for (size_t i = 0; i + 1 < SCRIPT_COUNT; i++) {
+  for (size_t i = 0; i + 1 < SCRIPT_COUNT; i++) {  // every block up to Thai
     if (SCRIPTS[i].first != FIRST_CODEPOINT + 0x80 * i) return false;
   }
-  return SCRIPTS[SCRIPT_COUNT - 2].last() == INDIC_LAST_CODEPOINT && SCRIPTS[SCRIPT_COUNT - 1].first == TIBETAN_FIRST &&
+  return SCRIPTS[SCRIPT_COUNT - 3].last() == INDIC_LAST_CODEPOINT && SCRIPTS[SCRIPT_COUNT - 2].last() == THAI_LAST &&
+         SCRIPTS[SCRIPT_COUNT - 1].first == TIBETAN_FIRST &&
          SCRIPTS[SCRIPT_COUNT - 1].last() == LAST_CODEPOINT;
 }
 static_assert(scriptsAreConsecutiveBlocks(), "scriptOf() indexes SCRIPTS by block");
@@ -78,16 +83,17 @@ constexpr bool isShared(const uint32_t cp) {
 constexpr const ScriptInfo* scriptOf(const uint32_t cp) {
   if (cp < FIRST_CODEPOINT || cp > LAST_CODEPOINT || isShared(cp)) return nullptr;
   if (cp >= TIBETAN_FIRST) return &SCRIPTS[SCRIPT_COUNT - 1];
-  if (cp > INDIC_LAST_CODEPOINT) return nullptr;  // Thai, Lao: not shaped (spike S1)
+  if (cp > THAI_LAST) return nullptr;  // Lao: not shaped
   return &SCRIPTS[(cp - FIRST_CODEPOINT) >> 7];
 }
 
 constexpr size_t indexOf(const ScriptInfo& script) { return static_cast<size_t>(&script - SCRIPTS); }
 
-// True when the UTF-8 at `p` starts a codepoint of the Indic blocks:
-// U+0900-U+0DFF encode as E0 A4 xx .. E0 B7 xx.
+// True when the UTF-8 at `p` starts a codepoint of the shaped blocks:
+// U+0900-U+0E7F encode as E0 A4 xx .. E0 B9 xx (Brahmic + Thai), Tibetan
+// U+0F00-U+0FFF as E0 BC xx .. E0 BF xx.
 inline bool startsIndic(const unsigned char* p) {
-  return p[0] == 0xE0 && ((p[1] >= 0xA4 && p[1] <= 0xB7) || (p[1] >= 0xBC && p[1] <= 0xBF));  // + Tibetan U+0F00-U+0FFF
+  return p[0] == 0xE0 && ((p[1] >= 0xA4 && p[1] <= 0xB9) || (p[1] >= 0xBC && p[1] <= 0xBF));
 }
 
 // True when `utf8` contains any codepoint of the Indic blocks. A byte scan.
@@ -201,6 +207,11 @@ inline constexpr CodepointRange DEPENDENT_SIGNS[] = {
     {0x0DD6, 0x0DD6},
     {0x0DD8, 0x0DDF},
     {0x0DF2, 0x0DF3},
+    // Thai (B2): mai han-akat, the above and below vowels, phinthu, and the
+    // tone marks, thanthakhat, nikhahit and yamakkan.
+    {0x0E31, 0x0E31},
+    {0x0E34, 0x0E3A},
+    {0x0E47, 0x0E4E},
 };
 
 constexpr bool isDependentSign(const uint32_t cp) {
@@ -232,6 +243,13 @@ constexpr bool syllableBreakAllowed(const uint32_t prev, const uint32_t cur) {
   // stack or detach a vowel sign, so a fallback break is never placed there.
   if (prev >= 0x0F00 && prev <= 0x0FFF && cur >= 0x0F00 && cur <= 0x0FFF) {
     return prev == 0x0F0B || prev == 0x0F0D || prev == 0x0F0E;
+  }
+  // Thai (B2): words are marked by ZWSP (see TokenBoundary); a fallback break must still keep a
+  // grapheme whole and leave a following vowel (SARA A, AA, AM, LAKKHANGYAO) with its consonant and
+  // a leading vowel (SARA E .. SARA AI MAIMALAI) with the consonant after it.
+  if (prev >= THAI_FIRST && prev <= THAI_LAST && cur >= THAI_FIRST && cur <= THAI_LAST) {
+    if (cur == 0x0E30 || cur == 0x0E32 || cur == 0x0E33 || cur == 0x0E45) return false;
+    if (prev >= 0x0E40 && prev <= 0x0E44) return false;
   }
   if (isDependentSign(cur) || isVirama(prev) || prev == MALAYALAM_DOT_REPH) return false;
   if ((cur == ZWNJ || cur == ZWJ) && scriptOf(prev) != nullptr) return false;

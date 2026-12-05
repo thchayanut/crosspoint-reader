@@ -31,6 +31,10 @@ void setUnicodeProps(GlyphInfo& info, Buffer& buffer);
 
 // Normalization and vowel constraints (OtNormalize.cpp).
 void preprocessVowelConstraints(Script script, Buffer& buffer);
+// B2: HarfBuzz's preprocess_text_thai() without the PUA fallback: SARA AM
+// becomes NIKHAHIT + SARA AA, and the NIKHAHIT moves before the above-base
+// marks (tone marks) in front of it.
+void preprocessThai(Buffer& buffer);
 void normalize(const Face& face, const Plan& plan, Buffer& buffer);
 
 // Calls `f(start, end)` for each syllable (a run of equal syllable bytes).

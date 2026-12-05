@@ -41,6 +41,7 @@ enum class Script : uint8_t {
   Kannada,
   Malayalam,
   Sinhala,
+  Thai,    // B2
   Tibetan  // spike S1
 };
 

@@ -187,6 +187,7 @@ bool shape(const Face& face, const Scale& scale, const Plan& plan, const uint32_
   }
 
   if (plan.shaper != ShaperKind::Default) preprocessVowelConstraints(plan.script, buffer);
+  if (plan.script == Script::Thai) preprocessThai(buffer);
   normalize(face, plan, buffer);
   if (!buffer.successful) return false;
 

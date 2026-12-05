@@ -344,7 +344,8 @@ class PlanBuilder {
   // hb_ot_shaper_categorize().
   void chooseShaper() {
     const uint32_t chosen = plan_.chosenScript;
-    if (chosen == tag("DFLT") || chosen == tag("latn")) {
+    // B2: HarfBuzz's thai shaper is the default one plus a SARA AM preprocess (OtShaper.cpp).
+    if (chosen == tag("DFLT") || chosen == tag("latn") || plan_.script == Script::Thai) {
       plan_.shaper = ShaperKind::Default;
     } else if (plan_.script == Script::Sinhala || plan_.script == Script::Tibetan || (chosen & 0xFF) == '3') {
       plan_.shaper = ShaperKind::Use;

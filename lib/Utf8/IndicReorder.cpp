@@ -90,6 +90,7 @@ constexpr PreBaseVowel kMalayalamPreBase[] = {{0x0D46, 0x0D46, {}},       {0x0D4
                                               {0x0D4B, 0x0D47, {0x0D3E}}, {0x0D4C, 0x0D46, {0x0D57}}};
 
 constexpr CodepointRange kSinhalaConsonants[] = {{0x0D9A, 0x0DC6}};
+constexpr CodepointRange kThaiConsonants[] = {{0x0E01, 0x0E2E}};
 constexpr CodepointRange kTibetanConsonants[] = {{0x0F40, 0x0F6C}};
 constexpr PreBaseVowel kSinhalaPreBase[] = {
     {0x0DD9, 0x0DD9, {}},       {0x0DDA, 0x0DD9, {0x0DCA}},         {0x0DDB, 0x0DDB, {}},
@@ -107,6 +108,8 @@ constexpr ScriptRules kRules[] = {
     {span(kKannadaConsonants), 0x0CB0, true, {}, {}},
     {span(kMalayalamConsonants), 0x0D30, true, span(kMalayalamPreBase), {}},
     {span(kSinhalaConsonants), 0x0DBB, false, span(kSinhalaPreBase), {}},
+    // B2: Thai is stored in visual order (leading vowels come first); nothing to reorder.
+    {span(kThaiConsonants), 0, false, {}, {}},
     // spike S1: Tibetan writes every vowel sign above or below the stack and
     // has no reph; unshaped text needs no reordering.
     {span(kTibetanConsonants), 0, false, {}, {}},

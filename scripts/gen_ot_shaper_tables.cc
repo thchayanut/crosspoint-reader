@@ -17,7 +17,7 @@ static const hb_codepoint_t kExtras[] = {0x200C, 0x200D, 0x25CC};
 static const char* kLanguages[] = {
     "as", "awa", "bh", "bho", "bn", "bpy", "bra", "brx", "doi", "dv", "gbm", "gom", "gu", "hi", "hne", "kfr", "kn",
     "kok", "kru", "ks", "mag", "mai", "ml", "mni", "mr", "mwr", "ne", "new", "or", "pa", "pi", "raj", "sa", "sat",
-    "sck", "sd", "si", "ta", "tcy", "te", "xnr", "en"};
+    "sck", "sd", "si", "ta", "tcy", "te", "xnr", "en", "th"};  // B2: + Thai
 
 static uint32_t pack(hb_codepoint_t u) {
   hb_unicode_funcs_t* uf = hb_unicode_funcs_get_default();

@@ -437,6 +437,40 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
                          const uint8_t sizeSlot, const bool noSpaceBefore) {
   if (word.empty()) return;
 
+  // B2: U+200B ZERO WIDTH SPACE marks a word boundary in text without spaces (Thai, put there on
+  // the Mac by tools/thai_zwsp.py). It is never drawn: each piece between them becomes its own
+  // token with no space before it, free to wrap there. TokenBoundary::ZWSP_STRETCHES picks whether
+  // justification may also widen that boundary (a stretchable gap, as CJK) or only real spaces.
+  if (const size_t firstZwsp = word.find(TokenBoundary::ZWSP_UTF8); firstZwsp != std::string::npos) {
+    constexpr size_t ZWSP_BYTES = sizeof(TokenBoundary::ZWSP_UTF8) - 1;
+    uint32_t pieceOffset = visibleTextOffset;
+    bool afterZwsp = false;  // a ZWSP of this word comes before the piece
+    size_t start = 0;
+    while (start <= word.size()) {
+      const size_t found = word.find(TokenBoundary::ZWSP_UTF8, start);
+      const size_t end = found == std::string::npos ? word.size() : found;
+      if (end > start) {
+        std::string piece = word.substr(start, end - start);
+        const uint32_t pieceLength = countCodepoints(piece);
+        if (!afterZwsp) {
+          addWord(std::move(piece), fontStyle, underline, attachToPrevious, pieceOffset, linkId, sizeSlot,
+                  noSpaceBefore);
+        } else {
+          addWord(std::move(piece), fontStyle, underline, /*attachToPrevious=*/!TokenBoundary::ZWSP_STRETCHES,
+                  pieceOffset, linkId, sizeSlot, /*noSpaceBefore=*/true);
+        }
+        pieceOffset += pieceLength;
+      }
+      if (found == std::string::npos) break;
+      if (!recordAbsorbedSourceOffset(pieceOffset)) return;  // the ZWSP is source text that draws nothing
+      pieceOffset += 1;
+      // A ZWSP at the very start of the word only offers a break when the word was already glued on.
+      afterZwsp = afterZwsp || start > 0 || end > start || attachToPrevious;
+      start = found + ZWSP_BYTES;
+    }
+    return;
+  }
+
   // The device fonts carry no combining-mark positioning, so EPUB text stored in NFD
   // (a base letter followed by separate combining accents -- common for Vietnamese,
   // and used for many EPUB <h1> chapter headings) renders with the marks detached or

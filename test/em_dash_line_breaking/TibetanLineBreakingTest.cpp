@@ -53,7 +53,9 @@ TEST(TibetanLineBreaking, WideLineKeepsSyllablesAttached) {
 TEST(TibetanLineBreaking, HyphenationOnDoesNotSplitInsideASyllable) {
   // A line narrower than one syllable: the fallback may not cut a stack or add a hyphen.
   Hyphenator::setPreferredLanguage("bo");
-  const auto lines = layout({kPhrase}, /*hyphenation=*/true, 20);
+  // 28 px: no syllable (32 px) fits, but a two-code-point prefix plus a hyphen (24 px) would, so the
+  // fallback is really consulted (at 20 px no prefix fits and the test proves nothing).
+  const auto lines = layout({kPhrase}, /*hyphenation=*/true, 28);
   for (const auto& line : lines) {
     for (const auto& word : line) {
       EXPECT_EQ(word.find('-'), std::string::npos) << word;

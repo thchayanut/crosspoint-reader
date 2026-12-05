@@ -28,7 +28,7 @@ GLYPH_TOKEN_BASE = 0xF0000
 GLYPH_TOKEN_MAX_GID = 0xDFFF
 
 SECTION_MAGIC = b"CPSH"
-SECTION_VERSION = 2  # 2: the layout blob carries CPpl
+SECTION_VERSION = 3  # 2: the layout blob carries CPpl · 3 (B2): Thai in SCRIPTS shifts Tibetan
 SECTION_HEADER_FORMAT = "<4sHHIII"  # magic, version, reserved, ppem26_6, blobLength, blobHash
 SECTION_HEADER_SIZE = struct.calcsize(SECTION_HEADER_FORMAT)
 
@@ -59,6 +59,7 @@ SCRIPTS = {
     "kannada":    Script(0x0C80, ("knda", "knd2"), 0x0C95),
     "malayalam":  Script(0x0D00, ("mlym", "mlm2"), 0x0D15),
     "sinhala":    Script(0x0D80, ("sinh",), 0x0D9A),
+    "thai":       Script(0x0E00, ("thai",), 0x0E01),  # B2
     "tibetan":    Script(0x0F00, ("tibt",), 0x0F40, 0x100),  # spike S1
 }
 
@@ -334,7 +335,8 @@ _PLAN_SCRIPT_TAGS = {
     "gurmukhi": ("gur3", "gur2", "guru"), "gujarati": ("gjr3", "gjr2", "gujr"),
     "oriya": ("ory3", "ory2", "orya"), "tamil": ("tml3", "tml2", "taml"),
     "telugu": ("tel3", "tel2", "telu"), "kannada": ("knd3", "knd2", "knda"),
-    "malayalam": ("mlm3", "mlm2", "mlym"), "sinhala": ("sinh",), "tibetan": ("tibt",),  # spike S1
+    "malayalam": ("mlm3", "mlm2", "mlym"), "sinhala": ("sinh",), "thai": ("thai",),  # B2
+    "tibetan": ("tibt",),  # spike S1
 }
 
 # ot::MASKED_FEATURE_TAGS and the would-substitute features, in order.
@@ -564,7 +566,7 @@ def _plan(layouts, script, language_tags):
         required_tag = 0 if required == _NOT_FOUND else _feature_tag(layout, required)
         systems.append((chosen, lang_sys, required, required_tag))
     chosen = systems[_GSUB][0]
-    if chosen in (_tag("DFLT"), _tag("latn")):
+    if chosen in (_tag("DFLT"), _tag("latn")) or script == "thai":  # B2: thai = default shaper
         shaper = _SHAPER_DEFAULT
     elif script in ("sinhala", "tibetan") or (chosen & 0xFF) == ord("3"):
         shaper = _SHAPER_USE

@@ -266,7 +266,11 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
     // Check the codepoint at the break position: if it's a CJK character,
     // no hyphen is needed since CJK scripts don't use hyphenation.
     bool needsHyphen = true;
-    if (idx < cps.size() && utf8IsCjkBreakable(cps[idx].value)) {
+    // B2: Thai never shows a hyphen at a line break either.
+    const auto isThai = [](const uint32_t cp) { return cp >= 0x0E00 && cp <= 0x0E7F; };
+    if (idx > 0 && idx < cps.size() && isThai(cps[idx - 1].value) && isThai(cps[idx].value)) {
+      needsHyphen = false;
+    } else if (idx < cps.size() && utf8IsCjkBreakable(cps[idx].value)) {
       needsHyphen = false;
     } else if (idx > 0 && utf8IsCjkBreakable(cps[idx - 1].value)) {
       needsHyphen = false;
