@@ -100,10 +100,9 @@ void FlashcardActivity::onEnter() {
 
 void FlashcardActivity::onExit() {
   if (screen == Screen::Front || screen == Screen::Back) saveSchedule();
-  {
-    RenderLock lock;
-    unloadFonts();
-  }
+  // ActivityManager::exitActivity calls onExit with the render lock already held, and the lock is
+  // not recursive: taking it again here hung the device for good (Jo 2026-12-06, Back from the list).
+  unloadFonts();
   Activity::onExit();
 }
 
