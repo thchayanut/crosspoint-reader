@@ -41,9 +41,10 @@ class Script(NamedTuple):
     first: int  # first codepoint of the 128-codepoint Unicode block
     ot_tags: tuple  # OpenType script tags: Indic v1 and v2 (Sinhala has one)
     probe: int  # letter KA: a font that maps it draws the script
+    span: int = 0x80  # spike S1: Tibetan covers two blocks
 
     def unicodes(self):
-        return range(self.first, self.first + 0x80)
+        return range(self.first, self.first + self.span)
 
 
 # Mirrors indic::SCRIPTS in lib/Utf8/IndicScripts.h.
@@ -58,6 +59,7 @@ SCRIPTS = {
     "kannada":    Script(0x0C80, ("knda", "knd2"), 0x0C95),
     "malayalam":  Script(0x0D00, ("mlym", "mlm2"), 0x0D15),
     "sinhala":    Script(0x0D80, ("sinh",), 0x0D9A),
+    "tibetan":    Script(0x0F00, ("tibt",), 0x0F40, 0x100),  # spike S1
 }
 
 # Codepoints every Indic script shares (indic::isShared): dandas, ZWNJ/ZWJ
@@ -332,7 +334,7 @@ _PLAN_SCRIPT_TAGS = {
     "gurmukhi": ("gur3", "gur2", "guru"), "gujarati": ("gjr3", "gjr2", "gujr"),
     "oriya": ("ory3", "ory2", "orya"), "tamil": ("tml3", "tml2", "taml"),
     "telugu": ("tel3", "tel2", "telu"), "kannada": ("knd3", "knd2", "knda"),
-    "malayalam": ("mlm3", "mlm2", "mlym"), "sinhala": ("sinh",),
+    "malayalam": ("mlm3", "mlm2", "mlym"), "sinhala": ("sinh",), "tibetan": ("tibt",),  # spike S1
 }
 
 # ot::MASKED_FEATURE_TAGS and the would-substitute features, in order.
@@ -564,7 +566,7 @@ def _plan(layouts, script, language_tags):
     chosen = systems[_GSUB][0]
     if chosen in (_tag("DFLT"), _tag("latn")):
         shaper = _SHAPER_DEFAULT
-    elif script == "sinhala" or (chosen & 0xFF) == ord("3"):
+    elif script in ("sinhala", "tibetan") or (chosen & 0xFF) == ord("3"):
         shaper = _SHAPER_USE
     else:
         shaper = _SHAPER_INDIC

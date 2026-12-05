@@ -40,7 +40,8 @@ enum class Script : uint8_t {
   Telugu,
   Kannada,
   Malayalam,
-  Sinhala
+  Sinhala,
+  Tibetan  // spike S1
 };
 
 // Most lookups a plan takes per table; fonts with more are not shaped.

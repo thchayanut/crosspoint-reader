@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <vector>
 
-static const hb_codepoint_t kFirst = 0x0900, kLast = 0x0DFF;
+static const hb_codepoint_t kFirst = 0x0900, kLast = 0x0FFF;  // spike S1: + Thai, Lao, Tibetan
 static const hb_codepoint_t kExtras[] = {0x200C, 0x200D, 0x25CC};
 
 // Languages written in the scripts the shaper handles (BCP 47 primary subtags).

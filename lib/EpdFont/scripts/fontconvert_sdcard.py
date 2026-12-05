@@ -100,7 +100,7 @@ INTERVAL_PRESETS = {
 # uses. Fonts with GSUB also get a shaping section (conjuncts, reph,
 # positioned marks) — see shaping_blob.py.
 INTERVAL_PRESETS.update({
-    name: [(script.first, script.first + 0x7F), *shaping_blob.SHARED_INTERVALS]
+    name: [(script.first, script.first + script.span - 1), *shaping_blob.SHARED_INTERVALS]
     for name, script in shaping_blob.SCRIPTS.items()
 })
 

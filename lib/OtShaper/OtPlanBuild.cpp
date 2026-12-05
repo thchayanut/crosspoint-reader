@@ -346,7 +346,7 @@ class PlanBuilder {
     const uint32_t chosen = plan_.chosenScript;
     if (chosen == tag("DFLT") || chosen == tag("latn")) {
       plan_.shaper = ShaperKind::Default;
-    } else if (plan_.script == Script::Sinhala || (chosen & 0xFF) == '3') {
+    } else if (plan_.script == Script::Sinhala || plan_.script == Script::Tibetan || (chosen & 0xFF) == '3') {
       plan_.shaper = ShaperKind::Use;
     } else {
       plan_.shaper = ShaperKind::Indic;

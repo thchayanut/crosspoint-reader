@@ -18,8 +18,9 @@ struct ScriptInfo {
   uint32_t first;   // first codepoint of the script's 128-codepoint Unicode block
   uint32_t isoTag;  // ISO 15924 code packed big-endian, as hb_script_from_iso15924_tag() takes it
   uint32_t probe;   // letter KA: a font that maps it draws the script
+  uint32_t span = 0x80;  // spike S1: Tibetan covers two 128-codepoint blocks
 
-  constexpr uint32_t last() const { return first + 0x7F; }
+  constexpr uint32_t last() const { return first + span - 1; }
 };
 
 constexpr uint32_t isoTag(const char (&code)[5]) {
@@ -39,16 +40,22 @@ inline constexpr ScriptInfo SCRIPTS[] = {
     {"Kannada", 0x0C80, isoTag("Knda"), 0x0C95},     // Kannada
     {"Malayalam", 0x0D00, isoTag("Mlym"), 0x0D15},   // Malayalam
     {"Sinhala", 0x0D80, isoTag("Sinh"), 0x0D9A},     // Sinhala
+    // spike S1: Tibetan (shaped by USE, as HarfBuzz does). Thai and Lao
+    // (U+0E00-U+0EFF) sit between and are not shaped yet.
+    {"Tibetan", 0x0F00, isoTag("Tibt"), 0x0F40, 0x100},
 };
 inline constexpr size_t SCRIPT_COUNT = sizeof(SCRIPTS) / sizeof(SCRIPTS[0]);
 inline constexpr uint32_t FIRST_CODEPOINT = 0x0900;
-inline constexpr uint32_t LAST_CODEPOINT = 0x0DFF;
+inline constexpr uint32_t INDIC_LAST_CODEPOINT = 0x0DFF;  // last of the consecutive Indic blocks
+inline constexpr uint32_t TIBETAN_FIRST = 0x0F00;
+inline constexpr uint32_t LAST_CODEPOINT = 0x0FFF;
 
 constexpr bool scriptsAreConsecutiveBlocks() {
-  for (size_t i = 0; i < SCRIPT_COUNT; i++) {
+  for (size_t i = 0; i + 1 < SCRIPT_COUNT; i++) {
     if (SCRIPTS[i].first != FIRST_CODEPOINT + 0x80 * i) return false;
   }
-  return SCRIPTS[SCRIPT_COUNT - 1].last() == LAST_CODEPOINT;
+  return SCRIPTS[SCRIPT_COUNT - 2].last() == INDIC_LAST_CODEPOINT && SCRIPTS[SCRIPT_COUNT - 1].first == TIBETAN_FIRST &&
+         SCRIPTS[SCRIPT_COUNT - 1].last() == LAST_CODEPOINT;
 }
 static_assert(scriptsAreConsecutiveBlocks(), "scriptOf() indexes SCRIPTS by block");
 
@@ -70,6 +77,8 @@ constexpr bool isShared(const uint32_t cp) {
 // The script `cp` is written in, or nullptr for shared and non-Indic codepoints.
 constexpr const ScriptInfo* scriptOf(const uint32_t cp) {
   if (cp < FIRST_CODEPOINT || cp > LAST_CODEPOINT || isShared(cp)) return nullptr;
+  if (cp >= TIBETAN_FIRST) return &SCRIPTS[SCRIPT_COUNT - 1];
+  if (cp > INDIC_LAST_CODEPOINT) return nullptr;  // Thai, Lao: not shaped (spike S1)
   return &SCRIPTS[(cp - FIRST_CODEPOINT) >> 7];
 }
 
@@ -77,7 +86,9 @@ constexpr size_t indexOf(const ScriptInfo& script) { return static_cast<size_t>(
 
 // True when the UTF-8 at `p` starts a codepoint of the Indic blocks:
 // U+0900-U+0DFF encode as E0 A4 xx .. E0 B7 xx.
-inline bool startsIndic(const unsigned char* p) { return p[0] == 0xE0 && p[1] >= 0xA4 && p[1] <= 0xB7; }
+inline bool startsIndic(const unsigned char* p) {
+  return p[0] == 0xE0 && ((p[1] >= 0xA4 && p[1] <= 0xB7) || (p[1] >= 0xBC && p[1] <= 0xBF));  // + Tibetan U+0F00-U+0FFF
+}
 
 // True when `utf8` contains any codepoint of the Indic blocks. A byte scan.
 inline bool containsIndic(const char* utf8) {

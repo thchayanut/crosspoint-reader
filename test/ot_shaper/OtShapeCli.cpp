@@ -67,8 +67,8 @@ int main(int argc, char** argv) {
   scale.set(std::atoi(argv[2]), static_cast<unsigned>(std::atoi(argv[3])), face.upem());
   const uint32_t* languages = ot::languageTagsFor(argv[4][0] == '-' ? "" : argv[4]);
 
-  ot::Plan plans[10];
-  bool built[10] = {};
+  ot::Plan plans[indic::SCRIPT_COUNT];
+  bool built[indic::SCRIPT_COUNT] = {};
   ot::Buffer buffer;
   std::string line;
   while (std::getline(std::cin, line)) {

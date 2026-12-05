@@ -14,7 +14,7 @@ SPEC.loader.exec_module(machines)
 # Pin the emitted transition layout; update deliberately when the grammar changes.
 TRANSITION_HASHES = {
     "INDIC": "41ec55c746ae2c68aea3bbceafada40867a8af6c1c448f67848e49607fd27de6",
-    "USE": "b052f3139901c42b3058f793d39b7eee6ddc670b74a73fbc14b58d8340790333",
+    "USE": "358705c34c9f31ec8a3dcb215c60dc31a2957e2b1775808332b5dc6e67b30e4c",
 }
 
 
