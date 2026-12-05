@@ -17,22 +17,6 @@ jobs:
         include:
           - pio_env: gh_release_rc
             device: x3-x4
-          - pio_env: sticky-gh_release_rc
-            device: sticky
-          - pio_env: x4pro-gh_release_rc
-            device: x4pro
-          - pio_env: x4c-gh_release_rc
-            device: x4c
-          - pio_env: papermono-gh_release_rc
-            device: papermono
-          - pio_env: metalio_eink4-gh_release_rc
-            device: metalio_eink4
-          - pio_env: eego_a4-gh_release_rc
-            device: eego_a4
-          - pio_env: picco-gh_release_rc
-            device: picco
-          - pio_env: onepage-gh_release_rc
-            device: onepage
     steps:
       - name: Set artifact name
         id: artifact
