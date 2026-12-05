@@ -113,7 +113,8 @@ TEST(BengaliLineBreaks, NeverSplitASyllable) {
 TEST(IndicScripts, MapsEachBlockToItsScript) {
   EXPECT_EQ(indic::scriptOf('a'), nullptr);
   EXPECT_EQ(indic::scriptOf(0x08FF), nullptr);
-  EXPECT_EQ(indic::scriptOf(0x0E01), nullptr);  // Thai
+  EXPECT_STREQ(indic::scriptOf(0x0E01)->name, "Thai");  // B2: Thai is shaped
+  EXPECT_EQ(indic::scriptOf(0x0E81), nullptr);         // Lao is not
   for (const indic::ScriptInfo& script : indic::SCRIPTS) {
     EXPECT_EQ(indic::scriptOf(script.first), &script) << script.name;
     EXPECT_EQ(indic::scriptOf(script.last()), &script) << script.name;
@@ -136,7 +137,9 @@ TEST(IndicScripts, ByteScanFindsExactlyTheIndicBlocks) {
   EXPECT_FALSE(indic::containsIndic(nullptr));
   EXPECT_FALSE(indic::containsIndic("hello"));
   EXPECT_FALSE(indic::containsIndic(cps({0x08FF}).c_str()));
-  EXPECT_FALSE(indic::containsIndic(cps({0x0E01}).c_str()));  // Thai
+  EXPECT_TRUE(indic::containsIndic(cps({0x0E01}).c_str()));   // B2: Thai
+  EXPECT_FALSE(indic::containsIndic(cps({0x0E81}).c_str()));  // Lao
+  EXPECT_TRUE(indic::containsIndic(cps({0x0F40}).c_str()));   // Tibetan
   EXPECT_FALSE(indic::containsIndic(cps({0x4E00}).c_str()));
   EXPECT_TRUE(indic::containsIndic(cps({0x0900}).c_str()));
   EXPECT_TRUE(indic::containsIndic(("a " + cps({0x0B95})).c_str()));
