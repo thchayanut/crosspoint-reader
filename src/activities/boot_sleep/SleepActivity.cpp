@@ -1301,9 +1301,11 @@ bool SleepActivity::renderCachedFrames() const {
   uint8_t* fb = renderer.getFrameBuffer();
   auto readBw = [&]() { return f.seek(sizeof(hdr)) && f.read(fb, n) == static_cast<int>(n); };
   if (!readBw()) return false;  // nothing shown yet: the caller redraws the whole frame
-  // Jalu b3h (Jo 2026-12-09, trial): no fast preview and no white clean; the gray refresh is the only refresh.
-  // Ghosting of the page underneath must be judged by eye on the device.
   sleepStep("draw");
+  // Jalu b3i (Jo 2026-12-09): b3h ghosted. The clean pass goes straight to the B/W cover instead of to white,
+  // so the cover shows after one clean refresh, and no extra preview refresh runs before it.
+  renderer.displayBuffer(kSleepClean);
+  sleepStep("clean");
   snprintf(g_sleepScreenSteps + strlen(g_sleepScreenSteps), sizeof(g_sleepScreenSteps) - strlen(g_sleepScreenSteps),
            " cached gray=%d abs=%d", gray ? 1 : 0, absolute ? 1 : 0);
   if (!gray) {
