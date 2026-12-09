@@ -1,12 +1,14 @@
 #pragma once
 
-// B3 flashcards (D-008). Decks are /.flashcards/*.tsv (tools/flashcard_deck.py); progress is
-// /.flashcards/<deck>.progress (flashcards::Schedule). Fonts come from /.flashcards/fonts/ and are loaded only
-// while this screen is open: TissaCard_40 (the big word) and TissaTB_14 / TissaTB_10.
+// B3 flashcards (D-008), redesigned by plan 003 (Jo via ask-desk flashcard-r2-001…006, 2026-12-09).
+// Decks are /.flashcards/*.tsv (tools/flashcard_deck.py); progress is /.flashcards/<deck>.progress.
+// Fonts come from /.flashcards/fonts/ and are loaded only while this screen is open: TissaMean_24,
+// TissaTB_14, TissaTB_10, and ONE of TissaCard_{56,48,40,34,28}: the largest that fits the card's word.
 //
-// Screens: deck list -> card front -> card back -> next card ... -> done.
-// Buttons: list Up/Down (or Left/Right) + Confirm, Back = home. Front: Confirm turns the card.
-// Back: Left = again (box 1, comes back in this session), Right or Confirm = known. Back = deck list.
+// Screens: deck list -> card front -> card back -> next card ... -> summary.
+// List: Up/Down (or Left/Right) + Confirm, Back = home (the device's own button roles).
+// Cards use the front buttons by position, whatever the remap setting: 1 = not yet (back), 2 = deck list,
+// 3 and 4 = flip (front) / know (back). Side buttons: next = flip / know, previous = flip / not yet.
 
 #include <Flashcards.h>
 #include <FlashcardView.h>
@@ -75,6 +77,13 @@ class FlashcardActivity final : public Activity {
   flashcards::Card card;
   bool cardLoaded = false;
 
-  SdCardFont* fonts[3] = {nullptr, nullptr, nullptr};
+  bool useBigSize(int index);
+  void fitBigFont();
+
+  SdCardFont* fonts[3] = {nullptr, nullptr, nullptr};  // meaning, mid, small
+  SdCardFont* bigFont = nullptr;
+  int bigIndex = -1;                                    // into flashcards::BIG_SIZES
+  uint8_t cardsSinceClean = 0;                          // full clean every 10 cards (R7-3)
+  bool cleanNext = false;
   flashcards::CardFonts fontIds;
 };

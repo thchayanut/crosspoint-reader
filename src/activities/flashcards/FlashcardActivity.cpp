@@ -24,8 +24,9 @@ namespace {
 
 constexpr const char* DIR = "/.flashcards";
 constexpr const char* FONT_DIR = "/.flashcards/fonts";
-constexpr const char* FONT_NAMES[3] = {"TissaCard_40", "TissaTB_14", "TissaTB_10"};
-constexpr uint8_t FONT_SIZES[3] = {40, 14, 10};
+constexpr const char* FONT_NAMES[3] = {"TissaMean_24", "TissaTB_14", "TissaTB_10"};
+constexpr uint8_t FONT_SIZES[3] = {24, 14, 10};
+constexpr int BIG_START = 2;  // 40 pt until the first card is measured
 // Private ids, far from the generated hashes in fontIds.h and the SD font system's ids.
 constexpr int FONT_ID_BASE = 0x0F1A5C00;
 constexpr size_t MIN_FREE_BLOCK = 48 * 1024;  // same guard as SdCardFontSystem's size variants
@@ -85,7 +86,8 @@ void FlashcardActivity::onEnter() {
   }
   if (!fontsOk) {
     screen = Screen::Message;
-    message = "Flashcards: fonts missing in /.flashcards/fonts (TissaCard_40, TissaTB_14, TissaTB_10)";
+    message = "Flashcards: fonts missing in /.flashcards/fonts (TissaCard_56/48/40/34/28, TissaMean_24, TissaTB_14, "
+              "TissaTB_10)";
   } else {
     scanDecks();
     if (decks.empty()) {
@@ -123,23 +125,81 @@ bool FlashcardActivity::loadFonts() {
       unloadFonts();
       return false;
     }
-    const int id = FONT_ID_BASE + i;
+    const int id = FONT_ID_BASE + 1 + i;
     renderer.registerSdCardFont(id, font);
     renderer.insertFont(id, EpdFontFamily(FONT_SIZES[i], font->getEpdFont(0), font->getEpdFont(1),
                                           font->getEpdFont(2), font->getEpdFont(3)));
     fonts[i] = font;
   }
-  fontIds = flashcards::CardFonts{FONT_ID_BASE, FONT_ID_BASE + 1, FONT_ID_BASE + 2};
+  fontIds = flashcards::CardFonts{FONT_ID_BASE, FONT_ID_BASE + 1, FONT_ID_BASE + 2, FONT_ID_BASE + 3};
+  if (!useBigSize(BIG_START)) {
+    unloadFonts();
+    return false;
+  }
   return true;
+}
+
+// Swap the one big font to BIG_SIZES[index]. Only one big font is in memory at a time. On failure the
+// previous size stays (or none, the first time).
+bool FlashcardActivity::useBigSize(const int index) {
+  if (index == bigIndex) return true;
+  if (index < 0 || index >= flashcards::BIG_SIZE_COUNT) return false;
+  const int previous = bigIndex;
+  if (bigFont) {
+    renderer.removeFont(FONT_ID_BASE);
+    delete bigFont;
+    bigFont = nullptr;
+    bigIndex = -1;
+  }
+  const size_t largest = HalMemory::getInternalHeap().largestBlockBytes;
+  char path[96];
+  snprintf(path, sizeof(path), "%s/TissaCard_%d.cpfont", FONT_DIR, flashcards::BIG_SIZES[index]);
+  auto* font = largest >= MIN_FREE_BLOCK ? new (std::nothrow) SdCardFont() : nullptr;
+  if (!font || !font->load(path)) {
+    LOG_ERR("FLASH", "Cannot load %s (largest block %u)", path, static_cast<unsigned>(largest));
+    delete font;
+    return previous >= 0 && previous != index && useBigSize(previous);
+  }
+  const auto size = static_cast<uint8_t>(flashcards::BIG_SIZES[index]);
+  renderer.registerSdCardFont(FONT_ID_BASE, font);
+  renderer.insertFont(FONT_ID_BASE, EpdFontFamily(size, font->getEpdFont(0), font->getEpdFont(1),
+                                                  font->getEpdFont(2), font->getEpdFont(3)));
+  bigFont = font;
+  bigIndex = index;
+  LOG_INF("FLASH", "Big font %u pt, largest block now %u", size,
+          static_cast<unsigned>(HalMemory::getInternalHeap().largestBlockBytes));
+  return true;
+}
+
+// The largest size whose shaped width fits WORD_MAX_W (R4-2, R8-1): estimate from the loaded size, then step
+// down while it is still too wide. The smallest size is used even when it does not fit.
+void FlashcardActivity::fitBigFont() {
+  if (!cardLoaded || bigIndex < 0) return;
+  const char* word = card.bo.c_str();
+  auto width = [&]() {
+    renderer.ensureSdCardFontReady(FONT_ID_BASE, word);
+    return flashcards::textWidth(renderer, FONT_ID_BASE, word);
+  };
+  int index = flashcards::estimateBigSize(width(), flashcards::BIG_SIZES[bigIndex]);
+  useBigSize(index);
+  while (bigIndex < flashcards::BIG_SIZE_COUNT - 1 && width() > flashcards::WORD_MAX_W) {
+    if (!useBigSize(bigIndex + 1)) break;
+  }
 }
 
 void FlashcardActivity::unloadFonts() {
   for (int i = 0; i < 3; ++i) {
     if (!fonts[i]) continue;
-    renderer.removeFont(FONT_ID_BASE + i);
+    renderer.removeFont(FONT_ID_BASE + 1 + i);
     delete fonts[i];
     fonts[i] = nullptr;
   }
+  if (bigFont) {
+    renderer.removeFont(FONT_ID_BASE);
+    delete bigFont;
+    bigFont = nullptr;
+  }
+  bigIndex = -1;
 }
 
 bool FlashcardActivity::scanDeck(const std::string& file, std::string& title, std::vector<CardRef>& out) const {
@@ -249,11 +309,14 @@ void FlashcardActivity::openDeck(const size_t row) {
   position = 0;
   reviewed = 0;
   again = 0;
+  cleanNext = true;  // from the list: a full clean before the first card
+  cardsSinceClean = 0;
   if (queue.empty()) {
     screen = Screen::Done;
     return;
   }
   screen = loadCurrentCard() ? Screen::Front : Screen::Message;
+  fitBigFont();
 }
 
 bool FlashcardActivity::loadCurrentCard() {
@@ -290,7 +353,12 @@ void FlashcardActivity::grade(const bool right) {
     screen = Screen::Done;
     return;
   }
+  if (++cardsSinceClean >= 10) {
+    cardsSinceClean = 0;
+    cleanNext = true;
+  }
   screen = loadCurrentCard() ? Screen::Front : Screen::Message;
+  fitBigFont();
 }
 
 void FlashcardActivity::loop() {
@@ -321,31 +389,33 @@ void FlashcardActivity::loop() {
       }
       return;
     }
+    // Cards: front buttons by position (plan 003), not by the remap setting.
     case Screen::Front:
-      if (mappedInput.wasReleased(B::Back)) {
+      if (mappedInput.wasFrontSlotReleased(1)) {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Confirm) || mappedInput.wasReleased(B::Right) || sideNext || sidePrev) {
+      } else if (mappedInput.wasFrontSlotReleased(2) || mappedInput.wasFrontSlotReleased(3) || sideNext || sidePrev) {
         screen = Screen::Back;
         requestUpdate();
       }
       return;
     case Screen::Back:
-      if (mappedInput.wasReleased(B::Back)) {
+      if (mappedInput.wasFrontSlotReleased(1)) {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Left) || sidePrev) {
+      } else if (mappedInput.wasFrontSlotReleased(0) || sidePrev) {
         grade(false);
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Right) || mappedInput.wasReleased(B::Confirm) || sideNext) {
+      } else if (mappedInput.wasFrontSlotReleased(2) || mappedInput.wasFrontSlotReleased(3) || sideNext) {
         grade(true);
         requestUpdate();
       }
       return;
     case Screen::Done:
-      if (mappedInput.wasReleased(B::Back) || mappedInput.wasReleased(B::Confirm) || sideNext || sidePrev) {
+      if (mappedInput.wasFrontSlotReleased(0) || mappedInput.wasFrontSlotReleased(1) ||
+          mappedInput.wasFrontSlotReleased(2) || mappedInput.wasFrontSlotReleased(3) || sideNext || sidePrev) {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
@@ -399,32 +469,29 @@ void FlashcardActivity::render(RenderLock&&) {
       }
       if (today == 0) renderer.drawText(small, 24, bodyH - renderer.getLineHeight(small) - 8, "! no clock: set time");
     } else if (screen == Screen::Done) {
-      char line[96];
-      snprintf(line, sizeof(line), "ครบแล้ว · ทวน %u ครั้ง · ผิด %u", reviewed, again);
-      renderer.drawText(mid, 40, bodyH / 2 - renderer.getLineHeight(mid), decks[openRow].title.c_str());
-      renderer.drawText(mid, 40, bodyH / 2, line);
+      flashcards::drawSummary(renderer, fontIds, decks[openRow].title.c_str(), reviewed - again, again, w, h);
     } else if (cardLoaded) {
-      char head[64];
-      snprintf(head, sizeof(head), "%s   %u / %u", decks[openRow].title.c_str(), static_cast<unsigned>(position + 1),
+      char count[24];
+      snprintf(count, sizeof(count), "%u / %u", static_cast<unsigned>(position + 1),
                static_cast<unsigned>(queue.size()));
-      renderer.drawText(small, 16, 10, head);
-      const auto* st = schedule.find(refs[queue[position]].hash);
-      char box[16];
-      snprintf(box, sizeof(box), st ? "กล่อง %u" : "ใหม่", st ? st->box : 0);
-      renderer.drawText(small, w - 16 - renderer.getTextWidth(small, box), 10, box);
-      flashcards::drawCard(renderer, fontIds, card, screen == Screen::Back, 0, 0, w, bodyH);
+      flashcards::drawCardScreen(renderer, fontIds, card, screen == Screen::Back, count, w, h);
     }
   }
 
+  using flashcards::Slot;
   if (screen == Screen::List) {
     drawFooter(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   } else if (screen == Screen::Front) {
-    drawFooter(tr(STR_BACK), tr(STR_FLASHCARD_FLIP), "", tr(STR_FLASHCARD_FLIP));
+    const Slot row[4] = {Slot::None, Slot::Back, Slot::None, Slot::Flip};
+    flashcards::drawButtonRow(renderer, row, w, h);
   } else if (screen == Screen::Back) {
-    drawFooter(tr(STR_BACK), tr(STR_FLASHCARD_KNOWN), tr(STR_FLASHCARD_AGAIN), tr(STR_FLASHCARD_KNOWN));
-  } else {
-    drawFooter(tr(STR_BACK), tr(STR_SELECT), "", "");
+    const Slot row[4] = {Slot::NotYet, Slot::Back, Slot::None, Slot::Know};
+    flashcards::drawButtonRow(renderer, row, w, h);
   }
-  renderer.displayBuffer(screen == Screen::List || screen == Screen::Done ? HalDisplay::HALF_REFRESH
-                                                                            : HalDisplay::FAST_REFRESH);
+  // Cards: fast refresh (unchanged pixels stay put, so the word does not flash on a flip), with a full clean
+  // before the first card and every 10 cards after it (R7-3).
+  auto mode = HalDisplay::FAST_REFRESH;
+  if (screen == Screen::List || screen == Screen::Done || cleanNext) mode = HalDisplay::HALF_REFRESH;
+  if (screen == Screen::Front) cleanNext = false;
+  renderer.displayBuffer(mode);
 }

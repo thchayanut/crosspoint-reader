@@ -152,6 +152,9 @@ class MappedInputManager {
   static std::array<uint8_t, 4> frontButtonsInPhysicalOrder();
   // Returns the raw front button index that was pressed this frame (or -1 if none).
   int getPressedFrontButton() const;
+  // Jalu plan 003: front button `slot` (0..3, left to right as the buttons sit) was released, whatever role the
+  // remap setting gives it. Flashcards fix their own order (◀ · Back · OK · ▶, Jo 2026-12-09 R4-3).
+  bool wasFrontSlotReleased(int slot) const;
 
   // True when the control axis is flipped relative to the physical buttons: always on touch boards,
   // or when button-only boards opt in, while the screen is currently INVERTED / LANDSCAPE_CCW.
