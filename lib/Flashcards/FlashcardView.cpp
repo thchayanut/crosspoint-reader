@@ -37,20 +37,21 @@ void drawWord(const GfxRenderer& r, const CardFonts& f, const std::string& bo, c
   r.drawText(f.big, (w - width) / 2, y, bo.c_str());
 }
 
-// Phonetic in capitals, then the meaning beside a thick bar. Returns the y below them.
+// Phonetic in capitals, then the meaning beside a thick bar. Returns the y below them. With show false
+// nothing is drawn but the same y comes back, so whatever follows sits in the same place on both sides.
 int drawAnswerHead(const GfxRenderer& r, const CardFonts& f, const std::string& ph, const std::string& en,
-                   const int w) {
+                   const int w, const bool show) {
   int y = ANSWER_Y;
   if (!ph.empty()) {
-    r.drawText(f.small, MARGIN, y, upper(ph).c_str(), true, EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO, 3);
+    if (show) r.drawText(f.small, MARGIN, y, upper(ph).c_str(), true, EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO, 3);
     y += r.getLineHeight(f.small) + 4;
   }
   const int meanH = r.getLineHeight(f.meaning);
   const auto lines = r.wrappedText(f.meaning, en.c_str(), w - 2 * MARGIN - 20, 2);
   if (!lines.empty()) {
-    r.fillRect(MARGIN, y + 6, 6, meanH * static_cast<int>(lines.size()) - 12, true);
+    if (show) r.fillRect(MARGIN, y + 6, 6, meanH * static_cast<int>(lines.size()) - 12, true);
     for (const auto& line : lines) {
-      r.drawText(f.meaning, MARGIN + 20, y, line.c_str());
+      if (show) r.drawText(f.meaning, MARGIN + 20, y, line.c_str());
       y += meanH;
     }
   }
@@ -67,8 +68,11 @@ void numberBadge(const GfxRenderer& r, const CardFonts& f, const int n, const in
   r.drawText(f.small, cx - tw / 2, cy - r.getLineHeight(f.small) / 2, s);
 }
 
-void drawWordBack(const GfxRenderer& r, const CardFonts& f, const Card& c, const int w, const int bottom) {
-  int y = drawAnswerHead(r, f, c.ph, c.en, w);
+// Word card below the rule. The parts are on both sides; their glosses and the word's own phonetic and
+// meaning only on the back.
+void drawWordBody(const GfxRenderer& r, const CardFonts& f, const Card& c, const int w, const int bottom,
+                  const bool back) {
+  int y = drawAnswerHead(r, f, c.ph, c.en, w, back);
   if (c.entries.empty()) return;
   y += 22;
   r.drawText(f.small, MARGIN, y, "ส่วนประกอบ");
@@ -84,16 +88,21 @@ void drawWordBack(const GfxRenderer& r, const CardFonts& f, const Card& c, const
     if (y + midH > bottom) break;
     numberBadge(r, f, ++n, MARGIN + 13, y + midH / 2);
     r.drawText(f.mid, MARGIN + 42, y, e.bo.c_str());
+    if (!back) {
+      y += midH + 4;
+      continue;
+    }
     const auto gloss = r.wrappedText(f.mid, e.en.c_str(), w - MARGIN - glossX, 1);
     if (!gloss.empty()) r.drawText(f.mid, glossX, y, gloss[0].c_str());
     y += midH + 4;
   }
 }
 
-// Root card back: the root's gloss, then each word built on it: Tibetan on the left; phonetic and meaning
-// stacked on the right.
-void drawRootBack(const GfxRenderer& r, const CardFonts& f, const Card& c, const int w, const int bottom) {
-  int y = drawAnswerHead(r, f, "", c.en, w);
+// Root card below the rule: the root's gloss, then each word built on it: Tibetan on the left; phonetic
+// and meaning stacked on the right. The front has the words only.
+void drawRootBody(const GfxRenderer& r, const CardFonts& f, const Card& c, const int w, const int bottom,
+                  const bool back) {
+  int y = drawAnswerHead(r, f, "", c.en, w, back);
   y += 14;
   const int midH = r.getLineHeight(f.mid);
   const int smallH = r.getLineHeight(f.small);
@@ -106,6 +115,11 @@ void drawRootBack(const GfxRenderer& r, const CardFonts& f, const Card& c, const
   for (const auto& e : c.entries) {
     if (y + rowH > bottom) break;
     r.drawText(f.mid, MARGIN, y + (rowH - 8 - midH) / 2, e.bo.c_str());
+    if (!back) {
+      y += rowH;
+      ++shown;
+      continue;
+    }
     r.drawText(f.small, rightX, y, upper(e.ph).c_str(), true, EpdFontFamily::REGULAR, BidiUtils::BidiBaseDir::AUTO, 2);
     const auto meaning = r.wrappedText(f.small, e.en.c_str(), rightW, 1);
     if (!meaning.empty()) r.drawText(f.small, rightX, y + smallH, meaning[0].c_str());
@@ -172,14 +186,15 @@ void drawButtonRow(GfxRenderer& r, const Slot (&slots)[4], const int w, const in
 void drawCardScreen(GfxRenderer& r, const CardFonts& f, const Card& c, const bool back, const char* count,
                     const int w, const int h) {
   drawWord(r, f, c.bo, w);
-  if (!back) return;
-  if (count && *count) r.drawText(f.small, w - 22 - textWidth(r, f.small, count), 12, count);
+  // A plain word card keeps the word-only front; a card with parts or words shows them on the front too.
+  if (!back && c.entries.empty()) return;
+  if (back && count && *count) r.drawText(f.small, w - 22 - textWidth(r, f.small, count), 12, count);
   doubleRule(r, 28, w - 29, RULE_Y);
   const int bottom = h - ROW_H - 6;
   if (c.type == CardType::Root) {
-    drawRootBack(r, f, c, w, bottom);
+    drawRootBody(r, f, c, w, bottom, back);
   } else {
-    drawWordBack(r, f, c, w, bottom);
+    drawWordBody(r, f, c, w, bottom, back);
   }
 }
 
