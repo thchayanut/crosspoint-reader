@@ -704,6 +704,22 @@ bool selectRandomSleepFile(const char* firstDirPath, const char* secondDirPath, 
   return !selectedPath.empty();
 }
 
+// Jalu b3g: the popup is drawn only when the sleep screen will take long (a cover made for the first time).
+void drawEnteringSleepPopup(GfxRenderer& renderer) {
+  if (APP_STATE.lastSleepFromReader) {
+    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  } else {
+    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
+  }
+}
+
+// Ready-frame file: header (magic, frame bytes, flags) then the B/W frame, then the LSB and MSB planes if gray.
+constexpr uint32_t kFramesMagic = 0x314D464A;  // "JFM1"
+constexpr uint32_t kFramesGray = 1;
+constexpr uint32_t kFramesAbsolute = 2;
+
 bool drawSleepPopupPreservingFrame(GfxRenderer& renderer) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int frameThickness = metrics.popupFrameThickness;
@@ -788,15 +804,8 @@ void SleepActivity::onEnter() {
     return renderTransparentCustomSleepScreen();
   }
 
-  // Show popup with reader orientation only when going to sleep from reader
-  if (APP_STATE.lastSleepFromReader) {
-    ReaderUtils::applyOrientation(renderer, SETTINGS.orientation);
-    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  } else {
-    GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
-  }
-  sleepStep("popup");
+  // Jalu b3g (Jo 2026-12-09): no "Entering sleep" popup here; the fast preview of the image is the feedback.
+  // renderCoverSleepScreen still draws it while a cover is made for the first time.
 
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
@@ -964,6 +973,24 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
 
   sleepStep("draw");
   const bool absolute = hasGreyscale && renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported();
+  // Jalu b3g: keep the ready frames for the next sleep with this cover.
+  HalFile framesOut;
+  const std::string framesTmp = frameCachePath.empty() ? std::string() : frameCachePath + ".tmp";
+  if (!preserveBackground && !framesTmp.empty() && Storage.openFileForWrite("SLP", framesTmp, framesOut)) {
+    const uint32_t hdr[3] = {kFramesMagic, static_cast<uint32_t>(renderer.getBufferSize()),
+                             (hasGreyscale ? kFramesGray : 0u) | (absolute ? kFramesAbsolute : 0u)};
+    if (framesOut.write(hdr, sizeof(hdr)) != sizeof(hdr) ||
+        framesOut.write(renderer.getFrameBuffer(), renderer.getBufferSize()) != renderer.getBufferSize()) {
+      framesOut.close();
+      Storage.remove(framesTmp.c_str());
+    }
+  }
+  auto finishFrames = [&](const bool ok) {
+    if (!framesOut.isOpen()) return;
+    const bool closed = framesOut.close();
+    if (ok && closed && Storage.rename(framesTmp.c_str(), frameCachePath.c_str())) return;
+    Storage.remove(framesTmp.c_str());
+  };
   snprintf(g_sleepScreenSteps + strlen(g_sleepScreenSteps), sizeof(g_sleepScreenSteps) - strlen(g_sleepScreenSteps),
            " gray=%d abs=%d", hasGreyscale ? 1 : 0, absolute ? 1 : 0);
   const BwFrameKeeper bwFrame(renderer, hasGreyscale && !absolute);
@@ -988,6 +1015,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
     renderer.displayBuffer(kSleepClean);
   }
   sleepStep("base");
+  if (!hasGreyscale) finishFrames(true);
 
   if (hasGreyscale) {
     bool ready = true;
@@ -1009,12 +1037,17 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
         ready = false;
         break;
       }
+      if (framesOut.isOpen() && framesOut.write(renderer.getFrameBuffer(), renderer.getBufferSize()) !=
+                                    renderer.getBufferSize()) {
+        finishFrames(false);
+      }
       if (plane == GfxRenderer::GRAYSCALE_LSB)
         renderer.copyGrayscaleLsbBuffers();
       else
         renderer.copyGrayscaleMsbBuffers();
     }
     sleepStep("planes");
+    finishFrames(ready);
     if (ready)
       renderer.displayGrayBuffer();
     else
@@ -1158,6 +1191,7 @@ void SleepActivity::renderCoverSleepScreen() const {
       return (this->*renderNoCoverSleepScreen)();
     }
 
+    if (!Storage.exists(lastXtc.getCoverBmpPath().c_str())) drawEnteringSleepPopup(renderer);
     if (!lastXtc.generateCoverBmp()) {
       LOG_ERR("SLP", "Failed to generate XTC cover bmp");
       return (this->*renderNoCoverSleepScreen)();
@@ -1173,6 +1207,9 @@ void SleepActivity::renderCoverSleepScreen() const {
       return (this->*renderNoCoverSleepScreen)();
     }
 
+    if (!Storage.exists(lastEpub.getCoverBmpPath(cropped, originalThresholds).c_str())) {
+      drawEnteringSleepPopup(renderer);
+    }
     if (!lastEpub.generateCoverBmp(cropped, originalThresholds)) {
       LOG_ERR("SLP", "Failed to generate cover bmp");
       return (this->*renderNoCoverSleepScreen)();
@@ -1189,9 +1226,24 @@ void SleepActivity::renderCoverSleepScreen() const {
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
       sleepStep("cover");
-      if (withOverlay) overlayCover = &bitmap;
-      renderBitmapSleepScreen(bitmap);
-      overlayCover = nullptr;
+      if (withOverlay) {
+        overlayCover = &bitmap;
+        renderBitmapSleepScreen(bitmap);
+        overlayCover = nullptr;
+        return;
+      }
+      // Ready frames depend on the cover file and on how it is drawn; any change makes a new file.
+      const std::string key = std::to_string(file.size()) + '|' + std::to_string(file.modificationTime()) + '|' +
+                              std::to_string(SETTINGS.sleepScreenCoverFilter) + '|' +
+                              std::to_string(renderer.getScreenWidth()) + 'x' +
+                              std::to_string(renderer.getScreenHeight());
+      frameCachePath = coverBmpPath + ".frames" + std::to_string(std::hash<std::string>{}(key)) + ".bin";
+      if (renderCachedFrames()) {
+        frameCachePath.clear();
+        return;
+      }
+      if (bitmap.rewindToData() == BmpReaderError::Ok) renderBitmapSleepScreen(bitmap);
+      frameCachePath.clear();
       return;
     }
   }
@@ -1223,4 +1275,77 @@ void SleepActivity::renderLastScreenSleepScreen() const {
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
   renderer.displayBuffer(kSleepClean);
+}
+
+// Jalu b3g (Jo 2026-12-09): the same sequence as renderBitmapSleepScreen (fast preview, white clean, B/W, gray
+// planes), but every frame comes ready from frameCachePath, written by renderBitmapSleepScreen the last time this
+// cover was drawn. Decoding the cover took about 770 ms and ran 4 times per sleep. False = nothing drawn yet
+// (no file, or a file that doesn't match); the caller then decodes as before.
+bool SleepActivity::renderCachedFrames() const {
+  if (frameCachePath.empty()) return false;
+  HalFile f;
+  if (!Storage.openFileForRead("SLP", frameCachePath, f)) return false;
+  const size_t n = renderer.getBufferSize();
+  uint32_t hdr[3] = {};
+  const bool absoluteNow = renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported();
+  const bool headerOk = f.read(hdr, sizeof(hdr)) == static_cast<int>(sizeof(hdr)) && hdr[0] == kFramesMagic &&
+                        hdr[1] == n;
+  const bool gray = headerOk && (hdr[2] & kFramesGray);
+  const bool absolute = headerOk && (hdr[2] & kFramesAbsolute);
+  if (!headerOk || f.fileSize() != sizeof(hdr) + n * (gray ? 3 : 1) || (gray && absolute != absoluteNow)) {
+    LOG_ERR("SLP", "Ready frames do not match; drawing the cover again: %s", frameCachePath.c_str());
+    f.close();
+    Storage.remove(frameCachePath.c_str());
+    return false;
+  }
+  uint8_t* fb = renderer.getFrameBuffer();
+  auto readBw = [&]() { return f.seek(sizeof(hdr)) && f.read(fb, n) == static_cast<int>(n); };
+  if (!readBw()) return false;  // nothing shown yet: the caller redraws the whole frame
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+  sleepStep("preview");
+  renderBlankSleepScreen();
+  sleepStep("white");
+  if (!readBw()) {
+    LOG_ERR("SLP", "Ready frames unreadable after the preview; leaving the screen white");
+    return true;
+  }
+  sleepStep("draw");
+  snprintf(g_sleepScreenSteps + strlen(g_sleepScreenSteps), sizeof(g_sleepScreenSteps) - strlen(g_sleepScreenSteps),
+           " cached gray=%d abs=%d", gray ? 1 : 0, absolute ? 1 : 0);
+  if (!gray) {
+    renderer.displayBuffer(kSleepClean);
+    sleepStep("base");
+    return true;
+  }
+  const BwFrameKeeper bwFrame(renderer, !absolute);
+  if (!bwFrame.ready()) {
+    renderer.displayBuffer(kSleepClean);
+    return true;
+  }
+  if (absolute) {
+    if (!renderer.displayGrayscaleBase(sleepGrayscaleMode(renderer))) return true;
+  } else {
+    renderer.displayGrayscaleBase(HalDisplay::HALF_REFRESH);
+  }
+  sleepStep("base");
+  bool ready = true;
+  for (const auto plane : {GfxRenderer::GRAYSCALE_LSB, GfxRenderer::GRAYSCALE_MSB}) {
+    renderer.setRenderMode(plane);
+    if (f.read(fb, n) != static_cast<int>(n)) {
+      ready = false;
+      break;
+    }
+    if (plane == GfxRenderer::GRAYSCALE_LSB)
+      renderer.copyGrayscaleLsbBuffers();
+    else
+      renderer.copyGrayscaleMsbBuffers();
+  }
+  sleepStep("planes");
+  if (ready)
+    renderer.displayGrayBuffer();
+  else
+    LOG_ERR("SLP", "Ready gray planes unreadable; keeping the B/W cover");
+  renderer.setRenderMode(GfxRenderer::BW);
+  sleepStep("grayshow");
+  return true;
 }

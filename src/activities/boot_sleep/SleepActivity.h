@@ -24,9 +24,13 @@ class SleepActivity final : public Activity {
   void renderLastScreenSleepScreen() const;
   void renderTransparentCustomSleepScreen() const;
   void renderBlankSleepScreen() const;
+  // Jalu b3g: replay a cover's ready frames (B/W + gray planes) from frameCachePath instead of decoding it 4 times.
+  bool renderCachedFrames() const;
 
   bool fromTimeout = false;
   // Cover + Transparent: the cover under the overlay, and the same cover while its gray planes are redrawn.
   mutable const Bitmap* overlayCover = nullptr;
   mutable const Bitmap* overlayGrayCover = nullptr;
+  // Set by renderCoverSleepScreen while it draws a plain cover: where the ready frames are read from / written to.
+  mutable std::string frameCachePath;
 };
