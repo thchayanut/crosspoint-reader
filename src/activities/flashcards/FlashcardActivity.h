@@ -61,7 +61,8 @@ class FlashcardActivity final : public Activity {
 
   Screen screen = Screen::Message;
   std::string message;
-  uint16_t today = 0;  // 0 = no trusted clock: every graded card counts as due again
+  uint16_t today = 0;       // 0 = no trusted clock
+  uint16_t sessionDay = 0;  // day of the open deck: today, or the deck's last study day without a clock
 
   std::vector<DeckEntry> decks;
   size_t selected = 0;

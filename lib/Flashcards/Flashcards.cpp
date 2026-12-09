@@ -168,6 +168,12 @@ uint16_t Schedule::introducedOn(const uint16_t today) const {
       std::count_if(states.begin(), states.end(), [today](const CardState& s) { return s.intro == today; }));
 }
 
+uint16_t Schedule::lastDay() const {
+  uint16_t day = 0;
+  for (const auto& s : states) day = std::max(day, s.intro);
+  return day;
+}
+
 std::vector<uint16_t> buildSession(const std::vector<uint32_t>& hashes, const std::vector<CardType>& types,
                                    const CardType type, const Schedule& schedule, const uint16_t today) {
   std::vector<uint16_t> due;
@@ -189,6 +195,28 @@ std::vector<uint16_t> buildSession(const std::vector<uint32_t>& hashes, const st
                    });
   due.insert(due.end(), fresh.begin(), fresh.end());
   return due;
+}
+
+std::vector<uint16_t> buildExtraSession(const std::vector<uint32_t>& hashes, const std::vector<CardType>& types,
+                                        const CardType type, const Schedule& schedule) {
+  std::vector<uint16_t> fresh;
+  std::vector<uint16_t> seen;
+  for (size_t i = 0; i < hashes.size() && i < types.size(); ++i) {
+    if (types[i] != type) continue;
+    if (schedule.find(hashes[i])) {
+      seen.push_back(static_cast<uint16_t>(i));
+    } else if (fresh.size() < NEW_PER_DAY) {
+      fresh.push_back(static_cast<uint16_t>(i));
+    }
+  }
+  if (!fresh.empty()) return fresh;
+  std::stable_sort(seen.begin(), seen.end(), [&](const uint16_t a, const uint16_t b) {
+    const CardState* x = schedule.find(hashes[a]);
+    const CardState* y = schedule.find(hashes[b]);
+    return x->due != y->due ? x->due < y->due : x->box < y->box;
+  });
+  if (seen.size() > NEW_PER_DAY) seen.resize(NEW_PER_DAY);
+  return seen;
 }
 
 uint16_t dayNumber(int year, const int month, const int day) {

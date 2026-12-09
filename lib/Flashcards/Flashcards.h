@@ -67,6 +67,9 @@ class Schedule {
   CardState grade(uint32_t hash, bool right, uint16_t today);
   // New cards first graded on `today`.
   uint16_t introducedOn(uint16_t today) const;
+  // The latest day a card was first graded (0 for an empty schedule): the study day to use when the device
+  // has no clock, so the schedule does not fall back to day 0.
+  uint16_t lastDay() const;
   size_t size() const { return states.size(); }
 
  private:
@@ -78,6 +81,12 @@ class Schedule {
 // introduced today.
 std::vector<uint16_t> buildSession(const std::vector<uint32_t>& hashes, const std::vector<CardType>& types,
                                    CardType type, const Schedule& schedule, uint16_t today);
+
+// One more round when buildSession is empty (nothing due, today's new cards used up; Jo 2026-12-10: "played
+// it through, then it would not play again"): the next NEW_PER_DAY new cards in deck order, past the daily
+// limit; when every card has been seen, the NEW_PER_DAY cards due soonest (lowest box first on a tie).
+std::vector<uint16_t> buildExtraSession(const std::vector<uint32_t>& hashes, const std::vector<CardType>& types,
+                                        CardType type, const Schedule& schedule);
 
 // Days since 1970-01-01 for a civil date (proleptic Gregorian).
 uint16_t dayNumber(int year, int month, int day);

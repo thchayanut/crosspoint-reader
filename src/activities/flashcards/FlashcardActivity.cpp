@@ -71,6 +71,10 @@ uint16_t todayNumber() {
   return flashcards::dayNumber(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday);
 }
 
+// Without a clock (today 0) a deck keeps its last study day. Day 0 made every card known once due "tomorrow"
+// forever and used up the daily new cards for good (Jo 2026-12-10: the word deck would not play again).
+uint16_t studyDay(const uint16_t today, const flashcards::Schedule& s) { return today ? today : s.lastDay(); }
+
 std::string deckPath(const std::string& file) { return std::string(DIR) + "/" + file + ".tsv"; }
 std::string progressPath(const std::string& file) { return std::string(DIR) + "/" + file + ".progress"; }
 
@@ -275,7 +279,7 @@ void FlashcardActivity::scanDecks() {
       DeckEntry d{file, title, type};
       for (const auto t : types) d.total += t == type;
       if (d.total == 0) continue;
-      for (const auto i : flashcards::buildSession(hashes, types, type, s, today)) {
+      for (const auto i : flashcards::buildSession(hashes, types, type, s, studyDay(today, s))) {
         if (s.find(hashes[i])) {
           ++d.due;
         } else {
@@ -305,7 +309,9 @@ void FlashcardActivity::openDeck(const size_t row) {
     hashes.push_back(r.hash);
     types.push_back(r.type);
   }
-  queue = flashcards::buildSession(hashes, types, decks[row].type, schedule, today);
+  sessionDay = studyDay(today, schedule);
+  queue = flashcards::buildSession(hashes, types, decks[row].type, schedule, sessionDay);
+  if (queue.empty()) queue = flashcards::buildExtraSession(hashes, types, decks[row].type, schedule);
   position = 0;
   reviewed = 0;
   again = 0;
@@ -340,7 +346,7 @@ bool FlashcardActivity::loadCurrentCard() {
 
 void FlashcardActivity::grade(const bool right) {
   const uint16_t index = queue[position];
-  schedule.grade(refs[index].hash, right, today);
+  schedule.grade(refs[index].hash, right, sessionDay);
   ++reviewed;
   if (!right) {
     ++again;

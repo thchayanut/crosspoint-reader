@@ -124,6 +124,46 @@ TEST(FlashcardsSession, DueFirstByBoxThenNewUpToTheDailyLimit) {
   EXPECT_EQ(roots, std::vector<uint16_t>{30});
 }
 
+TEST(FlashcardsSession, ExtraRoundAfterTheDailyLimitThenSoonestDue) {
+  const uint16_t day = 20000;
+  std::vector<uint32_t> hashes;
+  std::vector<CardType> types;
+  for (uint32_t i = 0; i < 30; ++i) {
+    hashes.push_back(1000 + i);
+    types.push_back(CardType::Word);
+  }
+  hashes.push_back(5000);
+  types.push_back(CardType::Root);
+  Schedule s;
+  auto first = buildSession(hashes, types, CardType::Word, s, day);
+  ASSERT_EQ(first.size(), NEW_PER_DAY);
+  for (const auto i : first) s.grade(hashes[i], true, day);
+  EXPECT_TRUE(buildSession(hashes, types, CardType::Word, s, day).empty());
+  // Past the daily limit: the 10 cards not seen yet.
+  const auto extra = buildExtraSession(hashes, types, CardType::Word, s);
+  ASSERT_EQ(extra.size(), 10u);
+  EXPECT_EQ(extra.front(), 20);
+  for (const auto i : extra) s.grade(hashes[i], true, day);
+  // All seen: soonest due first. Card 3 is in box 4 (due later); card 7 wrong today (due today).
+  s.grade(hashes[3], true, day);
+  s.grade(hashes[3], true, day);
+  s.grade(hashes[7], false, day);
+  const auto ahead = buildExtraSession(hashes, types, CardType::Word, s);
+  ASSERT_EQ(ahead.size(), NEW_PER_DAY);
+  EXPECT_EQ(ahead.front(), 7);
+  EXPECT_EQ(std::count(ahead.begin(), ahead.end(), 3), 0);
+  EXPECT_EQ(std::count(ahead.begin(), ahead.end(), 30), 0);  // never the other type
+}
+
+TEST(FlashcardsSchedule, LastDayIsTheLatestIntro) {
+  Schedule s;
+  EXPECT_EQ(s.lastDay(), 0);
+  s.grade(1, true, 0);
+  s.grade(2, true, 20793);
+  s.grade(3, false, 20500);
+  EXPECT_EQ(s.lastDay(), 20793);
+}
+
 TEST(FlashcardsDates, DayNumber) {
   EXPECT_EQ(dayNumber(1970, 1, 1), 0);
   EXPECT_EQ(dayNumber(2026, 12, 5), 20792);
