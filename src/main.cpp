@@ -575,7 +575,18 @@ static bool holdSleepWhileUsbPowered() {
 #endif
 
 // Enter deep sleep mode
+// Jalu b3d (2026-12-09): time each step of going to sleep and append one line to
+// /.crosspoint/sleep-timing.log, so we can see where a slow sleep spends its time.
+static void appendSleepTiming(const char* line) {
+  static constexpr const char* kPath = "/.crosspoint/sleep-timing.log";
+  String old = Storage.exists(kPath) ? Storage.readFile(kPath) : String();
+  if (old.length() > 4000) old = old.substring(old.length() - 3000);
+  Storage.writeFile(kPath, old + line);
+}
+
 void enterDeepSleep(bool fromTimeout = false) {
+  const unsigned long tStart = millis();
+  const unsigned long heldMs = gpio.getPowerButtonHeldTime();
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
@@ -590,9 +601,11 @@ void enterDeepSleep(bool fromTimeout = false) {
   // Stop Bluetooth before plugin delivery can start WiFi; a timeout defers delivery.
   deepSleepInProgress = true;
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
+  const unsigned long tBle = millis();
   if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; deferring sleep-event delivery");
   sleepJoinFailed = false;
   deliverSleepPluginEvents(bluetoothStopped);
+  const unsigned long tPlugins = millis();
 
   const bool isQuickResumeSleep =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -604,7 +617,9 @@ void enterDeepSleep(bool fromTimeout = false) {
 
   APP_STATE.saveToFile();
 
+  const unsigned long tSaved = millis();
   activityManager.goToSleep(fromTimeout);
+  const unsigned long tScreen = millis();
 
   if (isQuickResumeSleep) {
     saveSleepFrameBuffer();
@@ -614,6 +629,8 @@ void enterDeepSleep(bool fromTimeout = false) {
   }
 
   syncBookOnSleep(bluetoothStopped);
+  const unsigned long tSync = millis();
+  const bool wifiWasOn = WiFi.getMode() != WIFI_MODE_NULL;
 
   // Tear down WiFi so the modem power domain isn't held alive across deep sleep.
   // Wake from deep sleep is effectively a chip reset, so no state needs to survive.
@@ -627,6 +644,17 @@ void enterDeepSleep(bool fromTimeout = false) {
 #else
   const bool wakeOnHeldButton = false;
 #endif
+
+  {
+    char line[200];
+    snprintf(line, sizeof(line),
+             "up=%lus timeout=%d held=%lu ble=%lu plugins=%lu save=%lu screen=%lu sync=%lu wifi=%lu total=%lu "
+             "bleStopped=%d wifiWasOn=%d mode=%d\n",
+             tStart / 1000, fromTimeout ? 1 : 0, heldMs, tBle - tStart, tPlugins - tBle, tSaved - tPlugins,
+             tScreen - tSaved, tSync - tScreen, millis() - tSync, millis() - tStart, bluetoothStopped ? 1 : 0,
+             wifiWasOn ? 1 : 0, static_cast<int>(SETTINGS.sleepScreen));
+    appendSleepTiming(line);
+  }
 
   halTiltSensor.deepSleep();
   display.deepSleep();
