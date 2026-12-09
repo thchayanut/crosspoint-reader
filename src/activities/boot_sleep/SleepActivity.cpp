@@ -32,6 +32,18 @@
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
 
+// Jalu b3f (2026-12-09): where the sleep screen spends its time. main.cpp writes this into sleep-timing.log.
+char g_sleepScreenSteps[200] = "";
+namespace {
+unsigned long g_sleepStepT0 = 0;
+void sleepStep(const char* name) {
+  const unsigned long now = millis();
+  const size_t len = strlen(g_sleepScreenSteps);
+  snprintf(g_sleepScreenSteps + len, sizeof(g_sleepScreenSteps) - len, " %s=%lu", name, now - g_sleepStepT0);
+  g_sleepStepT0 = now;
+}
+}  // namespace
+
 namespace {
 // Metalio: B/W sleep images use the full 0xF7 waveform instead of HALF (two
 // 0xFC partials), matching the clean pass before absolute gray below.
@@ -731,6 +743,8 @@ void releaseSdFontCachesForDecode(const GfxRenderer& renderer) {
 }  // namespace
 
 void SleepActivity::onEnter() {
+  g_sleepScreenSteps[0] = '\0';
+  g_sleepStepT0 = millis();
   Activity::onEnter();
 
   const bool renderQuickResume =
@@ -782,6 +796,7 @@ void SleepActivity::onEnter() {
   } else {
     GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
   }
+  sleepStep("popup");
 
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
@@ -911,12 +926,14 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
       if (renderer.drawBitmap(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, false)) {
         renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       }
+      sleepStep("preview");
       if (bitmap.rewindToData() != BmpReaderError::Ok) {
         LOG_ERR("SLP", "Could not rewind sleep image after the preview");
         renderBlankSleepScreen();
         return;
       }
       renderBlankSleepScreen();
+      sleepStep("white");
     }
     renderer.clearScreen();
   }
@@ -945,7 +962,10 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
     return;
   }
 
+  sleepStep("draw");
   const bool absolute = hasGreyscale && renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported();
+  snprintf(g_sleepScreenSteps + strlen(g_sleepScreenSteps), sizeof(g_sleepScreenSteps) - strlen(g_sleepScreenSteps),
+           " gray=%d abs=%d", hasGreyscale ? 1 : 0, absolute ? 1 : 0);
   const BwFrameKeeper bwFrame(renderer, hasGreyscale && !absolute);
   if (!bwFrame.ready()) {
     renderer.displayBuffer(kSleepClean);
@@ -967,6 +987,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
   } else {
     renderer.displayBuffer(kSleepClean);
   }
+  sleepStep("base");
 
   if (hasGreyscale) {
     bool ready = true;
@@ -993,11 +1014,13 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
       else
         renderer.copyGrayscaleMsbBuffers();
     }
+    sleepStep("planes");
     if (ready)
       renderer.displayGrayBuffer();
     else
       LOG_ERR("SLP", "Incomplete grayscale image; keeping the current display");
     renderer.setRenderMode(GfxRenderer::BW);
+    sleepStep("grayshow");
   }
 }
 
@@ -1165,6 +1188,7 @@ void SleepActivity::renderCoverSleepScreen() const {
     Bitmap bitmap(file);
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Rendering sleep cover: %s", coverBmpPath.c_str());
+      sleepStep("cover");
       if (withOverlay) overlayCover = &bitmap;
       renderBitmapSleepScreen(bitmap);
       overlayCover = nullptr;

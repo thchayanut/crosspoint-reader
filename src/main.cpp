@@ -577,6 +577,7 @@ static bool holdSleepWhileUsbPowered() {
 // Enter deep sleep mode
 // Jalu b3d (2026-12-09): time each step of going to sleep and append one line to
 // /.crosspoint/sleep-timing.log, so we can see where a slow sleep spends its time.
+extern char g_sleepScreenSteps[200];
 static void appendSleepTiming(const char* line) {
   static constexpr const char* kPath = "/.crosspoint/sleep-timing.log";
   String old = Storage.exists(kPath) ? Storage.readFile(kPath) : String();
@@ -646,13 +647,13 @@ void enterDeepSleep(bool fromTimeout = false) {
 #endif
 
   {
-    char line[200];
+    char line[420];
     snprintf(line, sizeof(line),
              "up=%lus timeout=%d held=%lu ble=%lu plugins=%lu save=%lu screen=%lu sync=%lu wifi=%lu total=%lu "
-             "bleStopped=%d wifiWasOn=%d mode=%d\n",
+             "bleStopped=%d wifiWasOn=%d mode=%d |%s\n",
              tStart / 1000, fromTimeout ? 1 : 0, heldMs, tBle - tStart, tPlugins - tBle, tSaved - tPlugins,
              tScreen - tSaved, tSync - tScreen, millis() - tSync, millis() - tStart, bluetoothStopped ? 1 : 0,
-             wifiWasOn ? 1 : 0, static_cast<int>(SETTINGS.sleepScreen));
+             wifiWasOn ? 1 : 0, static_cast<int>(SETTINGS.sleepScreen), g_sleepScreenSteps);
     appendSleepTiming(line);
   }
 
