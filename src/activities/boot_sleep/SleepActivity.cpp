@@ -1301,14 +1301,8 @@ bool SleepActivity::renderCachedFrames() const {
   uint8_t* fb = renderer.getFrameBuffer();
   auto readBw = [&]() { return f.seek(sizeof(hdr)) && f.read(fb, n) == static_cast<int>(n); };
   if (!readBw()) return false;  // nothing shown yet: the caller redraws the whole frame
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
-  sleepStep("preview");
-  renderBlankSleepScreen();
-  sleepStep("white");
-  if (!readBw()) {
-    LOG_ERR("SLP", "Ready frames unreadable after the preview; leaving the screen white");
-    return true;
-  }
+  // Jalu b3h (Jo 2026-12-09, trial): no fast preview and no white clean; the gray refresh is the only refresh.
+  // Ghosting of the page underneath must be judged by eye on the device.
   sleepStep("draw");
   snprintf(g_sleepScreenSteps + strlen(g_sleepScreenSteps), sizeof(g_sleepScreenSteps) - strlen(g_sleepScreenSteps),
            " cached gray=%d abs=%d", gray ? 1 : 0, absolute ? 1 : 0);
