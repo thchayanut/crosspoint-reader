@@ -297,6 +297,10 @@ void FlashcardActivity::loop() {
   using B = MappedInputManager::Button;
   // render() reads the state below on the render task: change it under the render lock.
   RenderLock lock(*this);
+  // Side buttons (plan 002, Jo 2026-12-09): the same logical page buttons as the reader, so they follow the
+  // side-button layout setting. Released, not pressed: one press must not flip the card and grade it too.
+  const bool sideNext = mappedInput.wasReleased(B::PageForward);
+  const bool sidePrev = mappedInput.wasReleased(B::PageBack);
   switch (screen) {
     case Screen::Message:
       if (mappedInput.wasReleased(B::Back) || mappedInput.wasReleased(B::Confirm)) finish();
@@ -322,7 +326,7 @@ void FlashcardActivity::loop() {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Confirm) || mappedInput.wasReleased(B::Right)) {
+      } else if (mappedInput.wasReleased(B::Confirm) || mappedInput.wasReleased(B::Right) || sideNext || sidePrev) {
         screen = Screen::Back;
         requestUpdate();
       }
@@ -332,16 +336,16 @@ void FlashcardActivity::loop() {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Left)) {
+      } else if (mappedInput.wasReleased(B::Left) || sidePrev) {
         grade(false);
         requestUpdate();
-      } else if (mappedInput.wasReleased(B::Right) || mappedInput.wasReleased(B::Confirm)) {
+      } else if (mappedInput.wasReleased(B::Right) || mappedInput.wasReleased(B::Confirm) || sideNext) {
         grade(true);
         requestUpdate();
       }
       return;
     case Screen::Done:
-      if (mappedInput.wasReleased(B::Back) || mappedInput.wasReleased(B::Confirm)) {
+      if (mappedInput.wasReleased(B::Back) || mappedInput.wasReleased(B::Confirm) || sideNext || sidePrev) {
         scanDecks();
         screen = Screen::List;
         requestUpdate();
