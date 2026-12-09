@@ -904,6 +904,18 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
   if (!preserveBackground) {
     // Keep the popup visible through cover generation, then clean to white to prevent ghosting.
     if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::COVER_TRANSPARENT) {
+      // Jalu (Jo 2026-12-09): show the image at once with one fast B/W pass over
+      // the popup, so the press feels instant. The white clean and the proper
+      // paint below then remove the ghost of the page before the device sleeps.
+      renderer.clearScreen();
+      if (renderer.drawBitmap(bitmap, x, y, pageWidth, pageHeight, cropX, cropY, false)) {
+        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      }
+      if (bitmap.rewindToData() != BmpReaderError::Ok) {
+        LOG_ERR("SLP", "Could not rewind sleep image after the preview");
+        renderBlankSleepScreen();
+        return;
+      }
       renderBlankSleepScreen();
     }
     renderer.clearScreen();
