@@ -75,6 +75,7 @@ class FlashcardActivity final : public Activity {
   size_t position = 0;
   uint16_t reviewed = 0;
   uint16_t again = 0;
+  std::vector<uint16_t> repeated;  // cards already put back once in this round
   flashcards::Card card;
   bool cardLoaded = false;
 

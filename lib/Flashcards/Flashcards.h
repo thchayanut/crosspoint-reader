@@ -43,9 +43,11 @@ bool parseCard(std::string_view line, Card& out);
 bool peekCard(std::string_view line, CardType& type, uint32_t& hash);
 
 // Leitner boxes 1..5. A card that is right moves up a box and comes back after INTERVAL_DAYS[box];
-// a card that is wrong goes back to box 1 and comes again in this session.
+// a card that is wrong goes back to box 1 and comes again once in this session.
 constexpr uint8_t MAX_BOX = 5;
-constexpr uint16_t INTERVAL_DAYS[MAX_BOX + 1] = {0, 0, 1, 3, 7, 14};
+// A wrong card (box 1) waits until the next day (Jo 2026-12-10): due the same day, it came back every time
+// the deck was opened.
+constexpr uint16_t INTERVAL_DAYS[MAX_BOX + 1] = {0, 1, 1, 3, 7, 14};
 constexpr uint16_t NEW_PER_DAY = 20;
 
 struct CardState {

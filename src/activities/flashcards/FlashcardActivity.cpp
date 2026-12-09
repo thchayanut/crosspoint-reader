@@ -31,7 +31,7 @@ constexpr int BIG_START = 2;  // 40 pt until the first card is measured
 constexpr int FONT_ID_BASE = 0x0F1A5C00;
 constexpr size_t MIN_FREE_BLOCK = 48 * 1024;  // same guard as SdCardFontSystem's size variants
 constexpr size_t MAX_LINE = 1024;              // longest line of the 650-word deck: 289 bytes
-constexpr size_t AGAIN_GAP = 5;                // a card answered wrong comes back 5 cards later
+constexpr size_t AGAIN_GAP = 5;                // a card answered wrong comes back 5 cards later, once
 
 // Line-by-line reader over a HalFile with the byte offset of each line.
 class LineReader {
@@ -315,6 +315,7 @@ void FlashcardActivity::openDeck(const size_t row) {
   position = 0;
   reviewed = 0;
   again = 0;
+  repeated.clear();
   cleanNext = true;  // from the list: a full clean before the first card
   cardsSinceClean = 0;
   if (queue.empty()) {
@@ -348,8 +349,11 @@ void FlashcardActivity::grade(const bool right) {
   const uint16_t index = queue[position];
   schedule.grade(refs[index].hash, right, sessionDay);
   ++reviewed;
-  if (!right) {
-    ++again;
+  if (!right) ++again;
+  // A wrong card comes back once in the round (Jo 2026-12-10: with ✕ on a few cards the round never ended);
+  // wrong again, it waits for the next day like any box-1 card.
+  if (!right && std::find(repeated.begin(), repeated.end(), index) == repeated.end()) {
+    repeated.push_back(index);
     const size_t at = std::min(queue.size(), position + 1 + AGAIN_GAP);
     queue.insert(queue.begin() + static_cast<long>(at), index);
   }

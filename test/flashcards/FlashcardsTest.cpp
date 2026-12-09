@@ -69,9 +69,9 @@ TEST(FlashcardsSchedule, LeitnerSteps) {
   st = s.grade(h, true, day + 1);
   EXPECT_EQ(st.box, 3);
   EXPECT_EQ(st.due, day + 1 + 3);
-  st = s.grade(h, false, day + 4);  // wrong: back to box 1, due the same day
+  st = s.grade(h, false, day + 4);  // wrong: back to box 1, due the next day
   EXPECT_EQ(st.box, 1);
-  EXPECT_EQ(st.due, day + 4);
+  EXPECT_EQ(st.due, day + 5);
   for (int i = 0; i < 10; ++i) st = s.grade(h, true, day + 10);
   EXPECT_EQ(st.box, MAX_BOX);
   EXPECT_EQ(st.due, day + 10 + 14);
